@@ -2,6 +2,11 @@
 
 Alle relevanten Änderungen an **Alpine Drift** werden in dieser Datei nach [Semantic Versioning](https://semver.org/) dokumentiert.
 
+## [0.5.1] - 2026-12-20
+
+### Fixed
+- `textures/vram_compression/import_etc2_astc=true` in `project.godot` für den Android-APK-Export aktiviert.
+
 ## [0.5.0] - 2026-12-20
 
 ### Added
