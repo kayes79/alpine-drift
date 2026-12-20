@@ -2,6 +2,8 @@ class_name Snowboarder
 extends Node3D
 
 signal trick_landed(label: String, points: int, clean: bool)
+signal checkpoint_reached(cp_index: int, split_time: float, delta_time: float, has_delta: bool)
+signal impact_occurred(strength: float)
 signal finished_race(rider: Snowboarder)
 
 const GRAVITY: float = 25.5
@@ -34,10 +36,18 @@ var carve_roll: float = 0.0
 var is_grounded: bool = true
 var air_time: float = 0.0
 var crouch_charge: float = 0.0
+var landing_squash: float = 0.0
 var prev_jump_held: bool = false
 var boost_timer: float = 0.0
 var wobble_timer: float = 0.0
 var hit_cooldown: float = 0.0
+var _last_steer: float = 0.0
+var _last_throttle: float = 0.0
+
+# Checkpoints & Splits
+var next_checkpoint_idx: int = 0
+var checkpoint_splits: Array = []
+var reference_splits: Array = []
 
 # Trick & score state
 var total_score: int = 0
@@ -53,9 +63,9 @@ var _ghost_record_accum: float = 0.0
 
 # Visual nodes
 var _visual_root: Node3D = null
-var _body_pivot: Node3D = null
-var _board_mesh_node: Node3D = null
+var _rider_rig: RiderRig = null
 var _spray_particles: GPUParticles3D = null
+var _burst_particles: GPUParticles3D = null
 var _trail_mesh_inst: MeshInstance3D = null
 var _trail_mesh: ImmediateMesh = null
 var _trail_points: Array[Dictionary] = []
@@ -71,7 +81,8 @@ func setup(
 	p_scheme: RunConfig.InputScheme,
 	p_score_enabled: bool,
 	p_ai_diff: RunConfig.AiDifficulty = RunConfig.AiDifficulty.MEDIUM,
-	p_ai_seed: float = 0.0
+	p_ai_seed: float = 0.0,
+	p_ref_splits: Array = []
 ) -> void:
 	track_data = p_track
 	rider_name = p_name
@@ -82,6 +93,7 @@ func setup(
 	ai_difficulty = p_ai_diff
 	ai_preferred_lane = p_start_lat
 	ai_seed = p_ai_seed
+	reference_splits = p_ref_splits
 
 	_build_rider_visuals()
 	_build_snow_spray()
@@ -101,10 +113,13 @@ func reset_to_start(start_lat: float) -> void:
 	is_grounded = true
 	air_time = 0.0
 	crouch_charge = 0.0
+	landing_squash = 0.0
 	prev_jump_held = false
 	boost_timer = 0.0
 	wobble_timer = 0.0
 	hit_cooldown = 0.0
+	next_checkpoint_idx = 0
+	checkpoint_splits.clear()
 	total_score = 0
 	combo_multiplier = 1
 	air_spin_deg = 0.0
@@ -121,7 +136,7 @@ func reset_to_start(start_lat: float) -> void:
 		last_surface_y = float(surf["y"])
 		var fwd: Vector3 = surf["forward"]
 		heading_yaw = atan2(-fwd.x, -fwd.z)
-		_update_visual_transform(0.0, false)
+		_update_visual_transform(0.016, false)
 
 
 func get_speed_kmh() -> float:
@@ -142,10 +157,10 @@ func _physics_process(delta: float) -> void:
 	hit_cooldown = maxf(0.0, hit_cooldown - delta)
 	boost_timer = maxf(0.0, boost_timer - delta)
 	wobble_timer = maxf(0.0, wobble_timer - delta)
+	landing_squash = move_toward(landing_squash, 0.0, delta * 3.6)
 
 	var inp: Dictionary
 	if has_finished:
-		# Smooth auto-brake after finish line
 		inp = {
 			"steer": clampf(-current_lateral * 0.08, -0.4, 0.4),
 			"throttle": -0.85,
@@ -170,6 +185,8 @@ func _physics_process(delta: float) -> void:
 	var throttle: float = float(inp["throttle"])
 	var jump_held: bool = bool(inp["jump_held"])
 	var grab_held: bool = bool(inp["grab_held"])
+	_last_steer = steer
+	_last_throttle = throttle
 
 	var surf: Dictionary = track_data.project_world_pos(global_position, current_s)
 	current_s = float(surf["s"])
@@ -187,14 +204,22 @@ func _physics_process(delta: float) -> void:
 		_step_airborne(delta, steer, grab_held, ground_y)
 
 	_check_obstacle_collisions()
+	_check_checkpoints()
 
-	# Prevent going past outer canyon bounds
-	var max_lat: float = half_w * 2.15
+	# Natural off-piste boundary: deep snow slows you down, straying too far over valley returns you gently to piste edge
+	var max_lat: float = half_w * 2.05
 	if absf(current_lateral) > max_lat:
-		var s_right: Vector3 = surf["right"]
-		var push_in: Vector3 = -s_right * signf(current_lateral)
-		global_position += push_in * (absf(current_lateral) - max_lat)
-		velocity += push_in * 8.0
+		var return_lat: float = signf(current_lateral) * (half_w * 0.86)
+		var safe_surf: Dictionary = track_data.sample_surface(current_s, return_lat)
+		global_position = safe_surf["pos"]
+		surface_normal = safe_surf["normal"]
+		is_grounded = true
+		var s_fwd: Vector3 = safe_surf["forward"]
+		heading_yaw = atan2(-s_fwd.x, -s_fwd.z)
+		velocity = s_fwd * minf(velocity.length() * 0.65, 18.0)
+		wobble_timer = 0.4
+		if not is_ai:
+			trick_landed.emit("Zurück auf die Piste!", 0, false)
 
 	# Check finish line crossing
 	if not has_finished and current_s >= track_data.total_length:
@@ -229,7 +254,7 @@ func _step_grounded(
 	throttle: float,
 	jump_held: bool,
 	surf: Dictionary,
-	ground_y: float,
+	_ground_y: float,
 	_half_w: float,
 	on_kicker_lip: bool
 ) -> void:
@@ -239,17 +264,15 @@ func _step_grounded(
 		grip = 0.36
 		base_drag = 0.0022
 	elif surface_type == "OFF_PISTE":
-		grip = 0.78
-		base_drag = 0.0115
+		grip = 0.72
+		base_drag = 0.0145
 
-	# Smoothly rotate heading with steer input
 	var speed: float = velocity.length()
 	var turn_speed: float = lerpf(1.75, 2.35, clampf(speed / 28.0, 0.0, 1.0)) * lerpf(0.55, 1.0, grip)
 	if wobble_timer > 0.0:
 		turn_speed *= 0.45
 	heading_yaw -= steer * turn_speed * delta
 
-	# Keep rider generally facing downhill (prevent spinning 180 uphill forever)
 	var track_fwd: Vector3 = surf["forward"]
 	var track_yaw: float = atan2(-track_fwd.x, -track_fwd.z)
 	var yaw_diff: float = wrapf(heading_yaw - track_yaw, -PI, PI)
@@ -260,36 +283,30 @@ func _step_grounded(
 	var board_fwd: Vector3 = (board_fwd_flat - surface_normal * board_fwd_flat.dot(surface_normal)).normalized()
 	var board_right: Vector3 = board_fwd.cross(surface_normal).normalized()
 
-	# Downhill gravity projected onto slope
 	var grav_vec := Vector3(0.0, -GRAVITY, 0.0)
 	var slope_accel: Vector3 = grav_vec - surface_normal * grav_vec.dot(surface_normal)
 
-	# Forward push / tuck boost / brake
 	var tuck_push: float = 0.0
 	if throttle > 0.0:
 		tuck_push = throttle * 6.8
 		base_drag *= 0.72
 	elif throttle < 0.0:
-		# Hard braking carve
 		var brake_force: float = absf(throttle) * lerpf(8.0, 18.5, grip)
 		velocity = velocity.move_toward(Vector3.ZERO, brake_force * delta)
 
 	if boost_timer > 0.0:
 		tuck_push += 12.0
 
-	# Kick off smoothly from standstill
 	if speed < 10.0 and not has_finished:
 		tuck_push += 11.0
 
 	velocity += (slope_accel + board_fwd * tuck_push) * delta
 
-	# Decompose velocity along board axes for snappy carving physics
 	var fwd_speed: float = velocity.dot(board_fwd)
 	var lat_speed: float = velocity.dot(board_right)
 	var edge_bite: float = lerpf(1.6, 8.8, grip)
 	lat_speed = move_toward(lat_speed, 0.0, (absf(lat_speed) * edge_bite + 3.5 * grip) * delta)
 
-	# Carving slows down gently on sharp edges
 	var carve_drag: float = absf(steer) * 0.0022 * grip
 	var total_drag: float = (base_drag + carve_drag) * fwd_speed * absf(fwd_speed)
 	fwd_speed = maxf(0.0, fwd_speed - total_drag * delta)
@@ -298,12 +315,10 @@ func _step_grounded(
 
 	velocity = board_fwd * fwd_speed + board_right * lat_speed
 
-	# Charge jump crouch
 	if jump_held:
 		crouch_charge = minf(1.0, crouch_charge + delta * 2.8)
 	var jump_released: bool = (not jump_held) and prev_jump_held
 
-	# Apply horizontal motion and snap to snow
 	global_position += velocity * delta
 	var next_surf: Dictionary = track_data.project_world_pos(global_position, current_s)
 	var next_y: float = float(next_surf["y"])
@@ -315,7 +330,6 @@ func _step_grounded(
 			launch_vy += 4.6
 		crouch_charge = 0.0
 	elif on_kicker_lip and speed > 16.0:
-		# Natural kicker launch even without manually releasing jump
 		launch_vy = clampf(speed * 0.34, 7.5, 13.5)
 		crouch_charge = 0.0
 
@@ -328,7 +342,6 @@ func _step_grounded(
 		velocity.y = maxf(velocity.y, 0.0) + launch_vy
 		global_position.y = next_y + 0.18
 	else:
-		# Check if cresting a steep drop fast enough to catch air
 		var natural_drop: float = (global_position.y - next_y)
 		if natural_drop > 0.65 and speed > 22.0:
 			is_grounded = false
@@ -338,18 +351,16 @@ func _step_grounded(
 		else:
 			global_position.y = next_y
 
-	# Smooth visual carve lean angle
-	var target_roll: float = -steer * clampf(speed / 18.0, 0.25, 1.0) * 0.58
+	var target_roll: float = -steer * clampf(speed / 18.0, 0.25, 1.0) * 0.54
 	if throttle < -0.3:
-		target_roll += signf(steer if absf(steer) > 0.1 else 1.0) * 0.25
+		target_roll += signf(steer if absf(steer) > 0.1 else 1.0) * 0.22
 	carve_roll = lerpf(carve_roll, target_roll, minf(1.0, delta * 9.5))
 
 
-func _step_airborne(delta: float, steer: float, grab_held: bool, ground_y: float) -> void:
+func _step_airborne(delta: float, steer: float, grab_held: bool, _ground_y: float) -> void:
 	air_time += delta
 	crouch_charge = lerpf(crouch_charge, 1.0 if grab_held else 0.0, delta * 10.0)
 
-	# Spin & grab tricks in the air
 	if absf(steer) > 0.08:
 		var spin_rate: float = 340.0 if grab_held else 390.0
 		air_spin_deg += steer * spin_rate * delta
@@ -360,7 +371,6 @@ func _step_airborne(delta: float, steer: float, grab_held: bool, ground_y: float
 	if score_enabled and air_time > 0.2:
 		active_trick_text = _build_trick_label()
 
-	# Ballistic motion
 	velocity.y -= GRAVITY * delta
 	global_position += velocity * delta
 
@@ -372,18 +382,22 @@ func _step_airborne(delta: float, steer: float, grab_held: bool, ground_y: float
 		_handle_landing(next_surf)
 	else:
 		carve_roll = lerpf(carve_roll, -steer * 0.35, delta * 5.0)
-	var _unused: float = ground_y
 
 
 func _handle_landing(surf: Dictionary) -> void:
 	var n: Vector3 = surf["normal"]
-	# Project velocity cleanly along landing slope
 	velocity = velocity - n * minf(0.0, velocity.dot(n))
+
+	# Dynamic knee suspension & landing snow burst proportional to air time
+	var impact_strength: float = clampf(air_time * 0.9, 0.15, 1.0)
+	landing_squash = impact_strength
+	if air_time > 0.25:
+		_trigger_snow_burst()
+		impact_occurred.emit(impact_strength * 0.55)
 
 	var spin_abs: float = absf(air_spin_deg)
 	var did_trick: bool = (spin_abs >= 140.0 or grab_time >= 0.22) and air_time >= 0.32
 
-	# Forgiving alignment check: within 48 deg of straight or 180-switch landing
 	var mod_angle: float = fposmod(spin_abs, 180.0)
 	var align_error: float = minf(mod_angle, 180.0 - mod_angle)
 	var clean: bool = align_error < 48.0 or spin_abs < 65.0
@@ -391,7 +405,7 @@ func _handle_landing(surf: Dictionary) -> void:
 	if did_trick:
 		var label: String = _build_trick_label()
 		if clean:
-			boost_timer = 1.1
+			boost_timer = 1.15
 			velocity *= 1.09
 			if score_enabled:
 				var spin_steps: int = int(round(spin_abs / 180.0))
@@ -403,10 +417,10 @@ func _handle_landing(surf: Dictionary) -> void:
 			wobble_timer = 0.55
 			velocity *= 0.78
 			combo_multiplier = 1
+			impact_occurred.emit(0.85)
 			if score_enabled:
 				trick_landed.emit("Unsauber gelandet!", 0, false)
-	elif air_time > 0.35:
-		# Smooth jump landing bonus
+	elif air_time > 0.38:
 		if score_enabled:
 			var air_pts: int = int(air_time * 140.0)
 			total_score += air_pts
@@ -427,6 +441,21 @@ func _build_trick_label() -> String:
 	if parts.is_empty():
 		return "Air Time"
 	return " + ".join(parts)
+
+
+func _check_checkpoints() -> void:
+	if next_checkpoint_idx >= track_data.checkpoints.size():
+		return
+	var cp: Dictionary = track_data.checkpoints[next_checkpoint_idx]
+	if current_s >= float(cp["s"]):
+		var split_t: float = snappedf(run_timer, 0.01)
+		checkpoint_splits.append(split_t)
+		var has_delta: bool = next_checkpoint_idx < reference_splits.size()
+		var delta_t: float = 0.0
+		if has_delta:
+			delta_t = split_t - float(reference_splits[next_checkpoint_idx])
+		checkpoint_reached.emit(next_checkpoint_idx + 1, split_t, delta_t, has_delta)
+		next_checkpoint_idx += 1
 
 
 func _check_obstacle_collisions() -> void:
@@ -455,12 +484,20 @@ func _check_obstacle_collisions() -> void:
 			wobble_timer = 0.6
 			hit_cooldown = 0.45
 			combo_multiplier = 1
+			_trigger_snow_burst()
+			impact_occurred.emit(1.0)
 			if score_enabled and not is_ai:
 				trick_landed.emit("Hindernis gestreift!", 0, false)
 			break
 
 
-func _update_visual_transform(_delta: float, grab_held: bool) -> void:
+func _trigger_snow_burst() -> void:
+	if _burst_particles != null:
+		_burst_particles.restart()
+		_burst_particles.emitting = true
+
+
+func _update_visual_transform(delta: float, grab_held: bool) -> void:
 	if _visual_root == null:
 		return
 	var board_fwd_flat := Vector3(-sin(heading_yaw), 0.0, -cos(heading_yaw)).normalized()
@@ -473,15 +510,23 @@ func _update_visual_transform(_delta: float, grab_held: bool) -> void:
 
 	var aligned_basis := Basis(right_axis, up_axis, -fwd_axis)
 	var spin_rad: float = deg_to_rad(-air_spin_deg) if not is_grounded else 0.0
-	var wobble_roll: float = sin(Time.get_ticks_msec() * 0.04) * 0.32 * wobble_timer if wobble_timer > 0.0 else 0.0
-	var grab_pitch: float = 0.28 if (not is_grounded and grab_held) else 0.0
+	var wobble_roll: float = sin(Time.get_ticks_msec() * 0.04) * 0.30 * wobble_timer if wobble_timer > 0.0 else 0.0
+	var grab_pitch: float = 0.22 if (not is_grounded and grab_held) else 0.0
 
 	_visual_root.basis = aligned_basis * Basis.from_euler(Vector3(grab_pitch, spin_rad, carve_roll + wobble_roll))
 
-	if _body_pivot != null:
-		# Crouch rider knees when charging jump or grabbing in air
-		_body_pivot.position.y = lerpf(0.0, -0.34, crouch_charge)
-		_body_pivot.rotation.x = lerpf(0.0, 0.36, crouch_charge)
+	if _rider_rig != null:
+		var tuck: float = maxf(0.0, _last_throttle) if is_grounded else 0.0
+		_rider_rig.update_pose(
+			delta,
+			_last_steer,
+			crouch_charge,
+			landing_squash,
+			tuck,
+			grab_held,
+			is_grounded,
+			velocity.length()
+		)
 
 
 func _update_particles(steer: float, throttle: float) -> void:
@@ -531,7 +576,6 @@ func _update_carve_trail(delta: float) -> void:
 		var a1: Vector3 = pos1 - rgt1 * half_w
 		var b1: Vector3 = pos1 + rgt1 * half_w
 
-		# Clockwise upward facing ribbon
 		_trail_mesh.surface_set_normal(Vector3.UP)
 		_trail_mesh.surface_add_vertex(a0)
 		_trail_mesh.surface_set_normal(Vector3.UP)
@@ -553,113 +597,27 @@ func _build_rider_visuals() -> void:
 	_visual_root.name = "VisualRoot"
 	add_child(_visual_root)
 
-	# Snowboard
-	var board_mat := StandardMaterial3D.new()
-	board_mat.albedo_color = jacket_color.darkened(0.18)
-	board_mat.metallic = 0.25
-	board_mat.roughness = 0.25
-
-	var board_mesh := BoxMesh.new()
-	board_mesh.size = Vector3(0.42, 0.07, 1.85)
-	_board_mesh_node = MeshInstance3D.new()
-	_board_mesh_node.mesh = board_mesh
-	_board_mesh_node.material_override = board_mat
-	_board_mesh_node.position = Vector3(0.0, 0.06, 0.0)
-	_visual_root.add_child(_board_mesh_node)
-
-	# Bright nose accent stripe on snowboard
-	var stripe_mat := StandardMaterial3D.new()
-	stripe_mat.albedo_color = Color(1.0, 1.0, 1.0)
-	stripe_mat.emission_enabled = true
-	stripe_mat.emission = jacket_color
-	stripe_mat.emission_energy_multiplier = 0.45
-	var stripe := MeshInstance3D.new()
-	var stripe_mesh := BoxMesh.new()
-	stripe_mesh.size = Vector3(0.32, 0.08, 0.45)
-	stripe.mesh = stripe_mesh
-	stripe.material_override = stripe_mat
-	stripe.position = Vector3(0.0, 0.07, -0.58)
-	_visual_root.add_child(stripe)
-
-	# Articulated rider body (turned ~42 deg in snowboard stance)
-	_body_pivot = Node3D.new()
-	_body_pivot.rotation.y = deg_to_rad(38.0)
-	_visual_root.add_child(_body_pivot)
-
-	var pants_mat := StandardMaterial3D.new()
-	pants_mat.albedo_color = Color(0.14, 0.17, 0.24)
-	pants_mat.roughness = 0.8
-
-	var jacket_mat := StandardMaterial3D.new()
-	jacket_mat.albedo_color = jacket_color
-	jacket_mat.roughness = 0.55
-
-	var helmet_mat := StandardMaterial3D.new()
-	helmet_mat.albedo_color = Color(0.94, 0.96, 1.0)
-	helmet_mat.roughness = 0.28
-
-	var goggle_mat := StandardMaterial3D.new()
-	goggle_mat.albedo_color = Color(1.0, 0.55, 0.12)
-	goggle_mat.metallic = 0.85
-	goggle_mat.roughness = 0.12
-
-	# Boots & legs
-	var leg_mesh := CapsuleMesh.new()
-	leg_mesh.radius = 0.12
-	leg_mesh.height = 0.72
-	for z_off: float in [-0.30, 0.30]:
-		var leg := MeshInstance3D.new()
-		leg.mesh = leg_mesh
-		leg.material_override = pants_mat
-		leg.position = Vector3(0.0, 0.44, z_off)
-		_body_pivot.add_child(leg)
-
-	# Torso / Alpine Jacket
-	var torso := MeshInstance3D.new()
-	var torso_mesh := BoxMesh.new()
-	torso_mesh.size = Vector3(0.46, 0.66, 0.54)
-	torso.mesh = torso_mesh
-	torso.material_override = jacket_mat
-	torso.position = Vector3(0.0, 1.08, 0.0)
-	_body_pivot.add_child(torso)
-
-	# Arms extended slightly for snowboard balance
-	var arm_mesh := CapsuleMesh.new()
-	arm_mesh.radius = 0.09
-	arm_mesh.height = 0.56
-	for side_z: float in [-0.40, 0.40]:
-		var arm := MeshInstance3D.new()
-		arm.mesh = arm_mesh
-		arm.material_override = jacket_mat
-		arm.position = Vector3(0.02, 1.15, side_z)
-		arm.rotation.x = side_z * 1.15
-		_body_pivot.add_child(arm)
-
-	# Helmet
-	var head := MeshInstance3D.new()
-	var head_mesh := SphereMesh.new()
-	head_mesh.radius = 0.21
-	head_mesh.height = 0.42
-	head.mesh = head_mesh
-	head.material_override = helmet_mat
-	head.position = Vector3(0.0, 1.62, 0.0)
-	_body_pivot.add_child(head)
-
-	# Ski goggles facing downhill
-	var goggles := MeshInstance3D.new()
-	var goggle_mesh := BoxMesh.new()
-	goggle_mesh.size = Vector3(0.26, 0.11, 0.18)
-	goggles.mesh = goggle_mesh
-	goggles.material_override = goggle_mat
-	goggles.position = Vector3(-0.12, 1.64, -0.14)
-	goggles.rotation.y = deg_to_rad(-38.0)
-	_body_pivot.add_child(goggles)
+	_rider_rig = RiderRig.new()
+	_rider_rig.name = "RiderRig"
+	_visual_root.add_child(_rider_rig)
+	_rider_rig.build(jacket_color)
 
 
 func _build_snow_spray() -> void:
+	var flake := SphereMesh.new()
+	flake.radius = 0.5
+	flake.height = 1.0
+	flake.radial_segments = 6
+	flake.rings = 4
+	var flake_mat := StandardMaterial3D.new()
+	flake_mat.albedo_color = Color(0.94, 0.97, 1.0)
+	flake_mat.roughness = 0.9
+	flake.material = flake_mat
+
+	# Continuous carving snow spray
 	_spray_particles = GPUParticles3D.new()
 	_spray_particles.name = "SnowSpray"
-	_spray_particles.amount = 48
+	_spray_particles.amount = 54
 	_spray_particles.lifetime = 0.52
 	_spray_particles.emitting = false
 	_spray_particles.position = Vector3(0.0, 0.16, 0.55)
@@ -670,23 +628,34 @@ func _build_snow_spray() -> void:
 	pmat.initial_velocity_min = 3.0
 	pmat.initial_velocity_max = 7.5
 	pmat.gravity = Vector3(0.0, -11.0, 0.0)
-	pmat.scale_min = 0.10
-	pmat.scale_max = 0.26
+	pmat.scale_min = 0.09
+	pmat.scale_max = 0.24
 	pmat.color = Color(0.94, 0.97, 1.0, 0.85)
 	_spray_particles.process_material = pmat
-
-	var flake := SphereMesh.new()
-	flake.radius = 0.5
-	flake.height = 1.0
-	flake.radial_segments = 6
-	flake.rings = 4
-	var flake_mat := StandardMaterial3D.new()
-	flake_mat.albedo_color = Color(0.96, 0.98, 1.0)
-	flake_mat.roughness = 0.9
-	flake.material = flake_mat
 	_spray_particles.draw_pass_1 = flake
-
 	_visual_root.add_child(_spray_particles)
+
+	# One-shot snow puff burst on jump landings & obstacle hits
+	_burst_particles = GPUParticles3D.new()
+	_burst_particles.name = "LandingBurst"
+	_burst_particles.amount = 36
+	_burst_particles.lifetime = 0.58
+	_burst_particles.one_shot = true
+	_burst_particles.explosiveness = 0.9
+	_burst_particles.emitting = false
+	_burst_particles.position = Vector3(0.0, 0.18, 0.0)
+
+	var bmat := ParticleProcessMaterial.new()
+	bmat.direction = Vector3(0.0, 1.0, 0.2)
+	bmat.spread = 72.0
+	bmat.initial_velocity_min = 3.5
+	bmat.initial_velocity_max = 8.5
+	bmat.gravity = Vector3(0.0, -13.0, 0.0)
+	bmat.scale_min = 0.12
+	bmat.scale_max = 0.32
+	_burst_particles.process_material = bmat
+	_burst_particles.draw_pass_1 = flake
+	_visual_root.add_child(_burst_particles)
 
 
 func _build_carve_trail() -> void:
@@ -698,7 +667,7 @@ func _build_carve_trail() -> void:
 	_trail_mesh_inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
 	var trail_mat := StandardMaterial3D.new()
-	trail_mat.albedo_color = Color(0.68, 0.78, 0.92, 0.52)
+	trail_mat.albedo_color = Color(0.60, 0.72, 0.88, 0.52)
 	trail_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	trail_mat.roughness = 0.95
 	trail_mat.cull_mode = BaseMaterial3D.CULL_DISABLED

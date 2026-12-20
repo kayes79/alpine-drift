@@ -16,11 +16,16 @@ var forwards: PackedVector3Array = PackedVector3Array()
 var rights: PackedVector3Array = PackedVector3Array()
 var half_widths: PackedFloat32Array = PackedFloat32Array()
 var banks: PackedFloat32Array = PackedFloat32Array()
+# Natural mountainside cross-slope: >0 means mountain rises on right & drops into valley on left; <0 inverse
+var mountain_side_slopes: PackedFloat32Array = PackedFloat32Array()
 
 var ice_zones: Array[Dictionary] = []
 var kickers: Array[Dictionary] = []
 var checkpoints: Array[Dictionary] = []
 var obstacles: Array[Dictionary] = []
+
+var _terrain_noise: FastNoiseLite = null
+var _detail_noise: FastNoiseLite = null
 
 
 static func generate(def: Dictionary) -> TrackData:
@@ -29,16 +34,35 @@ static func generate(def: Dictionary) -> TrackData:
 	data.total_length = float(def.get("length", 1400.0))
 	data.min_s = -START_PAD
 	data.max_s = data.total_length + FINISH_RUNOUT
+	data._init_noise()
 	data._build_centerline()
 	data._build_features()
 	return data
+
+
+func _init_noise() -> void:
+	var seed_val: int = int(track_def.get("seed", 1000))
+
+	_terrain_noise = FastNoiseLite.new()
+	_terrain_noise.seed = seed_val + 17
+	_terrain_noise.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
+	_terrain_noise.fractal_type = FastNoiseLite.FRACTAL_FBM
+	_terrain_noise.fractal_octaves = 4
+	_terrain_noise.frequency = 0.012
+
+	_detail_noise = FastNoiseLite.new()
+	_detail_noise.seed = seed_val + 91
+	_detail_noise.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
+	_detail_noise.fractal_type = FastNoiseLite.FRACTAL_FBM
+	_detail_noise.fractal_octaves = 3
+	_detail_noise.frequency = 0.045
 
 
 func _build_centerline() -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = int(track_def.get("seed", 1000))
 
-	var base_width: float = float(track_def.get("base_half_width", 17.0))
+	var base_width: float = float(track_def.get("base_half_width", 18.0))
 	var base_slope_rad: float = deg_to_rad(float(track_def.get("base_slope_deg", 16.0)))
 	var curve_amp: float = float(track_def.get("curve_amp", 25.0))
 	var curve_freq: float = float(track_def.get("curve_freq", 0.009))
@@ -46,6 +70,7 @@ func _build_centerline() -> void:
 	var sec_freq: float = float(track_def.get("secondary_freq", 0.02))
 	var phase_a: float = rng.randf_range(0.0, TAU)
 	var phase_b: float = rng.randf_range(0.0, TAU)
+	var side_phase: float = rng.randf_range(0.0, TAU)
 
 	var count: int = int(ceil((max_s - min_s) / STEP_S)) + 1
 	sample_s.resize(count)
@@ -54,13 +79,13 @@ func _build_centerline() -> void:
 	rights.resize(count)
 	half_widths.resize(count)
 	banks.resize(count)
+	mountain_side_slopes.resize(count)
 
 	var cur_y: float = 0.0
 	for i: int in range(count):
 		var s: float = min_s + float(i) * STEP_S
 		sample_s[i] = s
 
-		# Keep start area straight and calm, ramp curves in smoothly
 		var curve_fade: float = clampf(s / 90.0, 0.0, 1.0)
 		if s > total_length:
 			curve_fade *= clampf(1.0 - (s - total_length) / FINISH_RUNOUT, 0.15, 1.0)
@@ -70,16 +95,15 @@ func _build_centerline() -> void:
 			+ sin(s * sec_freq + phase_b) * sec_amp
 		) * curve_fade
 
-		# Varying slope steepness (rollers, drops, gentle finish deceleration bowl)
 		var slope_rad: float = base_slope_rad
 		if s < 0.0:
 			slope_rad = deg_to_rad(4.0)
 		elif s > total_length:
 			var runout_t: float = clampf((s - total_length) / FINISH_RUNOUT, 0.0, 1.0)
-			slope_rad = lerpf(base_slope_rad * 0.45, deg_to_rad(-2.5), runout_t)
+			slope_rad = lerpf(base_slope_rad * 0.45, deg_to_rad(-2.0), runout_t)
 		else:
-			var steep_mod: float = sin(s * 0.011 + phase_a) * 0.24 + cos(s * 0.023 + phase_b) * 0.12
-			slope_rad = clampf(base_slope_rad * (1.0 + steep_mod), deg_to_rad(8.5), deg_to_rad(28.0))
+			var steep_mod: float = sin(s * 0.011 + phase_a) * 0.22 + cos(s * 0.023 + phase_b) * 0.11
+			slope_rad = clampf(base_slope_rad * (1.0 + steep_mod), deg_to_rad(8.5), deg_to_rad(26.5))
 
 		if i > 0:
 			cur_y -= sin(slope_rad) * STEP_S
@@ -87,13 +111,17 @@ func _build_centerline() -> void:
 		var z: float = -s
 		center_points[i] = Vector3(x, cur_y, z)
 
-		var width_mod: float = sin(s * 0.013 + phase_b) * 2.8
-		var hw: float = clampf(base_width + width_mod, 12.0, 24.0)
-		if s < 25.0 or s > total_length - 20.0:
-			hw = maxf(hw, 19.0)
+		var width_mod: float = sin(s * 0.013 + phase_b) * 3.4
+		var hw: float = clampf(base_width + width_mod, 13.5, 25.0)
+		if s < 30.0 or s > total_length - 25.0:
+			hw = maxf(hw, 20.0)
 		half_widths[i] = hw
 
-	# Compute smooth tangent frames and natural turn banking
+		# Smoothly shifting natural alpine mountain cross-slope (one side rises to peak, other opens to valley)
+		var valley_wave: float = sin(s * 0.0036 + side_phase)
+		var side_strength: float = 0.38 if str(track_def.get("theme", "")) == "golden_glacier" else 0.30
+		mountain_side_slopes[i] = valley_wave * side_strength
+
 	for i: int in range(count):
 		var i_prev: int = maxi(i - 1, 0)
 		var i_next: int = mini(i + 1, count - 1)
@@ -105,8 +133,8 @@ func _build_centerline() -> void:
 		var i_p2: int = maxi(i - 2, 0)
 		var i_n2: int = mini(i + 2, count - 1)
 		var x_curv: float = center_points[i_n2].x - 2.0 * center_points[i].x + center_points[i_p2].x
-		# Gently bank into turns so carving feels awesome
-		banks[i] = clampf(x_curv * 0.018, -0.14, 0.14)
+		# Natural gentle banking on turns (kept subtle so piste feels like a carved alpine run, not a tube)
+		banks[i] = clampf(x_curv * 0.012, -0.09, 0.09)
 
 
 func _build_features() -> void:
@@ -130,11 +158,11 @@ func _build_features() -> void:
 		cp_s += cp_spacing
 		cp_idx += 1
 
-	# 2. Ice patches (slick high-speed, low-grip zones)
+	# 2. Ice patches
 	var ice_count: int = int(track_def.get("ice_zone_count", 4))
 	for i: int in range(ice_count):
 		var band_start: float = 95.0 + (total_length - 220.0) * (float(i) + rng.randf_range(0.15, 0.75)) / maxf(float(ice_count), 1.0)
-		var zone_len: float = rng.randf_range(42.0, 88.0)
+		var zone_len: float = rng.randf_range(44.0, 90.0)
 		var frame: Dictionary = sample_centerline(band_start + zone_len * 0.5)
 		var hw: float = float(frame["half_width"])
 		var lat_hw: float = rng.randf_range(hw * 0.42, hw * 0.78)
@@ -153,10 +181,10 @@ func _build_features() -> void:
 		s_start += rng.randf_range(-24.0, 24.0)
 		var frame: Dictionary = sample_centerline(s_start)
 		var hw: float = float(frame["half_width"])
-		var k_hw: float = rng.randf_range(3.6, 5.2)
+		var k_hw: float = rng.randf_range(3.8, 5.4)
 		var k_lat: float = rng.randf_range(-(hw - k_hw - 2.5), (hw - k_hw - 2.5))
-		var k_len: float = rng.randf_range(12.0, 17.0)
-		var k_height: float = rng.randf_range(2.2, 3.8)
+		var k_len: float = rng.randf_range(12.5, 17.5)
+		var k_height: float = rng.randf_range(2.3, 3.8)
 		kickers.append({
 			"s_start": s_start,
 			"length": k_len,
@@ -165,34 +193,33 @@ func _build_features() -> void:
 			"height": k_height,
 		})
 
-	# 4. On-piste / edge obstacles (trees & alpine boulders) with clear racing lines
+	# 4. On-piste natural obstacles (sparse islands of pines & alpine boulders)
 	var obs_count: int = int(track_def.get("obstacle_count", 35))
 	for i: int in range(obs_count):
-		var s: float = rng.randf_range(80.0, total_length - 70.0)
+		var s: float = rng.randf_range(85.0, total_length - 75.0)
 		var frame: Dictionary = sample_centerline(s)
 		var hw: float = float(frame["half_width"])
-		var lat: float = rng.randf_range(-hw * 0.88, hw * 0.88)
+		var lat: float = rng.randf_range(-hw * 0.90, hw * 0.90)
 
-		# Avoid blocking kickers or checkpoints directly
 		var blocked: bool = false
 		for k: Dictionary in kickers:
-			if s > float(k["s_start"]) - 16.0 and s < float(k["s_start"]) + float(k["length"]) + 24.0:
-				if absf(lat - float(k["lat_center"])) < float(k["half_width"]) + 4.5:
+			if s > float(k["s_start"]) - 18.0 and s < float(k["s_start"]) + float(k["length"]) + 26.0:
+				if absf(lat - float(k["lat_center"])) < float(k["half_width"]) + 4.8:
 					blocked = true
 					break
 		if blocked:
 			continue
 
 		for cp: Dictionary in checkpoints:
-			if absf(s - float(cp["s"])) < 14.0 and absf(lat) < 7.0:
+			if absf(s - float(cp["s"])) < 16.0 and absf(lat) < 8.0:
 				blocked = true
 				break
 		if blocked:
 			continue
 
 		var is_rock: bool = rng.randf() < (0.55 if str(track_def.get("theme", "")) == "golden_glacier" else 0.28)
-		var radius: float = rng.randf_range(1.15, 1.85) if is_rock else rng.randf_range(1.0, 1.45)
-		var height: float = rng.randf_range(1.5, 2.7) if is_rock else rng.randf_range(5.5, 9.0)
+		var radius: float = rng.randf_range(1.15, 1.95) if is_rock else rng.randf_range(1.0, 1.45)
+		var height: float = rng.randf_range(1.5, 2.8) if is_rock else rng.randf_range(5.8, 9.4)
 		var surf: Dictionary = sample_surface(s, lat)
 		obstacles.append({
 			"s": s,
@@ -218,6 +245,7 @@ func sample_centerline(s: float) -> Dictionary:
 		"right": rights[i0].lerp(rights[i1], t).normalized(),
 		"half_width": lerpf(half_widths[i0], half_widths[i1], t),
 		"bank": lerpf(banks[i0], banks[i1], t),
+		"side_slope": lerpf(mountain_side_slopes[i0], mountain_side_slopes[i1], t),
 	}
 
 
@@ -227,17 +255,42 @@ func get_surface_height_and_meta(s: float, lateral: float) -> Dictionary:
 	var rgt: Vector3 = c["right"]
 	var hw: float = float(c["half_width"])
 	var bank: float = float(c["bank"])
+	var side_slope: float = float(c["side_slope"])
 
-	var y: float = cpos.y + lateral * bank
-	# Gentle natural mogul undulations
-	y += sin(s * 0.055) * cos(lateral * 0.16) * 0.28
+	var wx: float = cpos.x + rgt.x * lateral
+	var wz: float = cpos.z + rgt.z * lateral
 
-	# Rising canyon snow-banks outside the piste so riders stay naturally cradled
+	# Base groomed piste height: gentle cross-fall + subtle organic terrain rollers
+	var n_macro: float = _terrain_noise.get_noise_2d(wx, wz)
+	var n_detail: float = _detail_noise.get_noise_2d(wx, wz)
+
 	var abs_lat: float = absf(lateral)
 	var is_off_piste: bool = abs_lat > hw
+	var piste_mask: float = clampf(1.0 - maxf(abs_lat - (hw - 1.8), 0.0) / 3.0, 0.0, 1.0)
+
+	# Keep main groomed piste smooth & rideable, while off-piste opens into a natural alpine mountainside!
+	var y: float = cpos.y + lateral * (bank + side_slope * 0.16)
+	y += n_macro * lerpf(1.1, 0.75, piste_mask) + n_detail * lerpf(0.55, 0.18, piste_mask)
+
 	if is_off_piste:
 		var excess: float = abs_lat - hw
-		y += pow(excess, 1.55) * 0.28
+		var side_sign: float = signf(lateral)
+		# Asymmetric mountainside:
+		# If side_sign aligns with side_slope -> uphill mountain flank (rises into rugged alpine ridge)
+		# If side_sign opposes side_slope -> open valley drop-off (falls gently into panoramic valley!)
+		var flank_dir: float = side_sign * side_slope
+		if flank_dir >= 0.0:
+			# Uphill mountain slope rising naturally with organic crags & snow drifts
+			var climb_rate: float = 0.22 + absf(flank_dir) * 0.95
+			y += excess * climb_rate + pow(minf(excess, 55.0), 1.32) * 0.09
+			y += (n_macro * 4.8 + n_detail * 1.4) * clampf(excess / 18.0, 0.0, 1.0)
+		else:
+			# Open alpine valley side: gentle shoulder lip right at edge, then sweeping downhill vista!
+			var shoulder: float = sin(clampf(excess / 7.5, 0.0, 1.0) * PI) * 0.65
+			var drop_rate: float = 0.14 + absf(flank_dir) * 0.82
+			var drop_excess: float = maxf(excess - 3.5, 0.0)
+			y += shoulder - drop_excess * drop_rate - pow(minf(drop_excess, 60.0), 1.18) * 0.06
+			y += (n_macro * 3.8 + n_detail * 1.1) * clampf(excess / 16.0, 0.0, 1.0)
 
 	# Check ice zones
 	var ice_amount: float = 0.0
@@ -269,18 +322,16 @@ func get_surface_height_and_meta(s: float, lateral: float) -> Dictionary:
 				var u: float = (s - ks) / klen
 				var h_factor: float = 0.0
 				if u <= 1.0:
-					# Smooth upward concave snowboard kicker ramp
 					h_factor = pow(u, 1.45)
 					if u > 0.82:
 						kicker_lip = true
 				else:
-					# Sharp drop-off back down after lip
 					var drop_u: float = clampf((s - (ks + klen)) / 2.5, 0.0, 1.0)
 					h_factor = 1.0 - drop_u
 				y += float(k["height"]) * h_factor * lat_blend
 				kicker_amount = maxf(kicker_amount, lat_blend * (1.0 if u <= 1.0 else 0.0))
 
-	var world_pos := Vector3(cpos.x + rgt.x * lateral, y, cpos.z + rgt.z * lateral)
+	var world_pos := Vector3(wx, y, wz)
 	var surf_type: String = "SNOW"
 	if kicker_amount > 0.45:
 		surf_type = "KICKER"
@@ -297,10 +348,11 @@ func get_surface_height_and_meta(s: float, lateral: float) -> Dictionary:
 		"half_width": hw,
 		"forward": c["forward"],
 		"right": rgt,
+		"side_slope": side_slope,
 		"ice_amount": ice_amount,
 		"kicker_amount": kicker_amount,
 		"kicker_lip": kicker_lip,
-		"piste_mask": clampf(1.0 - maxf(abs_lat - (hw - 1.5), 0.0) / 2.5, 0.0, 1.0),
+		"piste_mask": piste_mask,
 		"surface_type": surf_type,
 	}
 
@@ -335,7 +387,6 @@ func project_world_pos(world_pos: Vector3, hint_s: float = 0.0) -> Dictionary:
 			best_dist_sq = dsq
 			best_idx = i
 
-	# Refine s continuously along the adjacent segment
 	var base_s: float = sample_s[best_idx]
 	var cpos: Vector3 = center_points[best_idx]
 	var fwd_xz := Vector3(forwards[best_idx].x, 0.0, forwards[best_idx].z).normalized()

@@ -20,6 +20,8 @@ var _ai_details_row: Control = null
 var _ai_count_spin: SpinBox = null
 var _ai_diff_opt: OptionButton = null
 var _chk_ghost: CheckButton = null
+var _chk_fullscreen: CheckButton = null
+var _chk_high_gfx: CheckButton = null
 
 const INPUT_SCHEMES_1P: Array[RunConfig.InputScheme] = [
 	RunConfig.InputScheme.AUTO_1P,
@@ -276,6 +278,25 @@ func _build_ui() -> void:
 	_ai_details_row = ai_hbox
 	right_vbox.add_child(ai_hbox)
 
+	var sep_gfx := HSeparator.new()
+	right_vbox.add_child(sep_gfx)
+
+	right_vbox.add_child(_make_section_title("4. ANZEIGE & GRAFIK"))
+
+	var gfx_row := HBoxContainer.new()
+	gfx_row.add_theme_constant_override("separation", 16)
+	right_vbox.add_child(gfx_row)
+
+	_chk_fullscreen = CheckButton.new()
+	_chk_fullscreen.text = "Vollbildmodus (F11)"
+	_chk_fullscreen.toggled.connect(func(v: bool) -> void: GameState.set_fullscreen(v))
+	gfx_row.add_child(_chk_fullscreen)
+
+	_chk_high_gfx = CheckButton.new()
+	_chk_high_gfx.text = "Hohe Grafik (SSAO & 4-Split-Schatten)"
+	_chk_high_gfx.toggled.connect(func(v: bool) -> void: GameState.high_graphics = v)
+	gfx_row.add_child(_chk_high_gfx)
+
 	# --- FOOTER ---
 	var footer := HBoxContainer.new()
 	footer.add_theme_constant_override("separation", 20)
@@ -283,7 +304,7 @@ func _build_ui() -> void:
 
 	var controls_hint := Label.new()
 	controls_hint.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	controls_hint.text = "Gamepad: Stick = Carven | RT/LT = Tempo/Bremsen | A = Ducken/Sprung | RB/B = Grab\nWASD: A/D = Carven | W/S = Tempo/Bremsen | Space = Ducken/Sprung | Shift/E = Grab  |  R = Neustart  |  Esc = Pause"
+	controls_hint.text = "Gamepad: Stick = Carven | RT/LT = Tempo/Bremsen | A = Ducken/Sprung | RB/B = Grab\nWASD: A/D = Carven | W/S = Tempo/Bremsen | Space = Ducken/Sprung | Shift/E = Grab  |  F11 = Vollbild  |  R = Neustart  |  Esc = Pause"
 	controls_hint.add_theme_font_size_override("font_size", 13)
 	controls_hint.add_theme_color_override("font_color", Color(0.70, 0.80, 0.92))
 	footer.add_child(controls_hint)
@@ -378,6 +399,10 @@ func _sync_ui_from_config() -> void:
 	_ai_details_row.visible = cfg.enable_ai_opponents
 	_ai_count_spin.value = cfg.ai_count
 	_ai_diff_opt.select(int(cfg.ai_difficulty))
+	if _chk_fullscreen != null:
+		_chk_fullscreen.set_pressed_no_signal(GameState.is_fullscreen())
+	if _chk_high_gfx != null:
+		_chk_high_gfx.set_pressed_no_signal(GameState.high_graphics)
 
 
 func _populate_input_dropdown(opt: OptionButton, schemes: Array[RunConfig.InputScheme], current_val: RunConfig.InputScheme) -> void:

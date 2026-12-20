@@ -7,7 +7,16 @@ var _current_scene: Node = null
 
 
 func _ready() -> void:
+	process_mode = Node.PROCESS_MODE_ALWAYS
 	show_menu()
+
+
+func _input(event: InputEvent) -> void:
+	if event is InputEventKey and event.pressed and not event.echo:
+		var k: InputEventKey = event
+		if k.keycode == KEY_F11 or (k.keycode == KEY_ENTER and k.alt_pressed):
+			GameState.toggle_fullscreen()
+			get_viewport().set_input_as_handled()
 
 
 func show_menu() -> void:

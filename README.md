@@ -23,7 +23,15 @@ Ein schnelles **3D-Arcade-Snowboard-Spiel** gebaut mit **Godot 4 (`Forward+` Vul
 | **Beschleunigen / Brems-Drift** | Stick Hoch / Runter oder RT / LT | `W` / `S` | `↑` / `↓` |
 | **Ducken & Springen (gedrückt halten & loslassen)** | `A` (unten) | `Leertaste` | `Enter` / `Rechts-Shift` |
 | **Air-Grab (in der Luft)** | `RB` / `B` | `Shift` oder `E` | `Strg` (rechts) |
+| **Vollbild umschalten** | – | `F11` / `Alt+Enter` | `F11` / `Alt+Enter` |
 | **Neustart / Pause-Menü** | `Start` / `Select` | `R` / `Esc` | `R` / `Esc` |
+
+## Windows-`.exe` kompilieren
+
+1. Im Godot-Editor einmalig: **Editor → Export-Vorlagen verwalten… → Herunterladen und installieren**.
+2. **Projekt → Exportieren… → Hinzufügen… → Windows Desktop**.
+3. Optional **PCK einbetten (Embed PCK)** aktivieren (erzeugt eine einzige eigenständige `AlpineDrift.exe`).
+4. **Projekt exportieren…** → z. B. nach `builds/AlpineDrift.exe` speichern.
 
 ## Godot 4 installieren & Projekt starten
 

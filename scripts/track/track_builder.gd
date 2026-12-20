@@ -4,18 +4,19 @@ extends RefCounted
 const SNOW_SHADER_PATH: String = "res://assets/shaders/alpine_snow.gdshader"
 
 
-static func build_track_world(parent: Node3D, track_data: TrackData) -> void:
+static func build_track_world(parent: Node3D, track_data: TrackData, high_graphics: bool = true) -> void:
 	var theme: String = str(track_data.track_def.get("theme", "day_alpine"))
-	_build_environment_and_lights(parent, theme)
+	_build_environment_and_lights(parent, theme, high_graphics)
 	_build_terrain_mesh(parent, track_data, theme)
 	_build_distant_mountains(parent, track_data, theme)
 	_build_obstacles_and_forest(parent, track_data, theme)
+	_build_piste_markers_and_fences(parent, track_data)
 	_build_gates_and_arches(parent, track_data)
 	if theme == "night_floodlight":
 		_build_floodlights(parent, track_data)
 
 
-static func _build_environment_and_lights(parent: Node3D, theme: String) -> void:
+static func _build_environment_and_lights(parent: Node3D, theme: String, high_graphics: bool) -> void:
 	var env := Environment.new()
 	var sky := Sky.new()
 	var sky_mat := ProceduralSkyMaterial.new()
@@ -23,63 +24,69 @@ static func _build_environment_and_lights(parent: Node3D, theme: String) -> void
 	var sun := DirectionalLight3D.new()
 	sun.name = "SunLight"
 	sun.shadow_enabled = true
-	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
-	sun.directional_shadow_max_distance = 360.0
+	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS if high_graphics else DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
+	sun.directional_shadow_max_distance = 360.0 if high_graphics else 220.0
 	sun.shadow_bias = 0.06
 
 	match theme:
 		"golden_glacier":
-			sky_mat.sky_top_color = Color(0.16, 0.28, 0.56)
-			sky_mat.sky_horizon_color = Color(0.95, 0.62, 0.42)
-			sky_mat.ground_bottom_color = Color(0.24, 0.28, 0.36)
-			sky_mat.ground_horizon_color = Color(0.82, 0.58, 0.45)
-			sky_mat.sun_angle_max = 18.0
-			sun.light_color = Color(1.0, 0.80, 0.60)
-			sun.light_energy = 1.65
-			sun.rotation_degrees = Vector3(-24.0, 52.0, 0.0)
-			env.ambient_light_color = Color(0.55, 0.62, 0.82)
-			env.ambient_light_energy = 0.55
-			env.fog_light_color = Color(0.84, 0.72, 0.66)
-			env.fog_density = 0.0017
+			sky_mat.sky_top_color = Color(0.10, 0.20, 0.46)
+			sky_mat.sky_horizon_color = Color(0.92, 0.56, 0.34)
+			sky_mat.ground_bottom_color = Color(0.18, 0.22, 0.30)
+			sky_mat.ground_horizon_color = Color(0.75, 0.50, 0.38)
+			sky_mat.sun_angle_max = 16.0
+			sun.light_color = Color(1.0, 0.78, 0.54)
+			sun.light_energy = 1.2
+			sun.rotation_degrees = Vector3(-26.0, 52.0, 0.0)
+			env.ambient_light_color = Color(0.42, 0.50, 0.72)
+			env.ambient_light_energy = 0.36
+			env.fog_light_color = Color(0.78, 0.62, 0.54)
+			env.fog_depth_begin = 110.0
+			env.fog_depth_end = 520.0
 		"night_floodlight":
 			sky_mat.sky_top_color = Color(0.02, 0.04, 0.11)
-			sky_mat.sky_horizon_color = Color(0.07, 0.12, 0.24)
+			sky_mat.sky_horizon_color = Color(0.07, 0.12, 0.26)
 			sky_mat.ground_bottom_color = Color(0.03, 0.05, 0.09)
 			sky_mat.ground_horizon_color = Color(0.08, 0.12, 0.22)
-			sun.light_color = Color(0.62, 0.76, 1.0)
-			sun.light_energy = 0.55
+			sun.light_color = Color(0.60, 0.76, 1.0)
+			sun.light_energy = 0.48
 			sun.rotation_degrees = Vector3(-42.0, -35.0, 0.0)
-			env.ambient_light_color = Color(0.18, 0.26, 0.44)
-			env.ambient_light_energy = 0.45
-			env.fog_light_color = Color(0.07, 0.11, 0.20)
-			env.fog_density = 0.0022
+			env.ambient_light_color = Color(0.16, 0.24, 0.42)
+			env.ambient_light_energy = 0.36
+			env.fog_light_color = Color(0.06, 0.10, 0.20)
+			env.fog_depth_begin = 85.0
+			env.fog_depth_end = 420.0
 		_:
-			# Crisp sunlit alpine day
-			sky_mat.sky_top_color = Color(0.14, 0.45, 0.88)
-			sky_mat.sky_horizon_color = Color(0.68, 0.86, 0.98)
-			sky_mat.ground_bottom_color = Color(0.45, 0.56, 0.72)
-			sky_mat.ground_horizon_color = Color(0.75, 0.87, 0.97)
-			sun.light_color = Color(1.0, 0.97, 0.91)
-			sun.light_energy = 1.6
-			sun.rotation_degrees = Vector3(-46.0, 32.0, 0.0)
-			env.ambient_light_color = Color(0.58, 0.75, 0.96)
-			env.ambient_light_energy = 0.62
-			env.fog_light_color = Color(0.76, 0.88, 0.98)
-			env.fog_density = 0.0014
+			# Crisp sunlit alpine day with strong sky/snow contrast
+			sky_mat.sky_top_color = Color(0.08, 0.34, 0.80)
+			sky_mat.sky_horizon_color = Color(0.52, 0.76, 0.96)
+			sky_mat.ground_bottom_color = Color(0.32, 0.44, 0.62)
+			sky_mat.ground_horizon_color = Color(0.60, 0.78, 0.94)
+			sun.light_color = Color(1.0, 0.96, 0.88)
+			sun.light_energy = 1.15
+			sun.rotation_degrees = Vector3(-42.0, 38.0, 0.0)
+			env.ambient_light_color = Color(0.40, 0.58, 0.86)
+			env.ambient_light_energy = 0.36
+			env.fog_light_color = Color(0.62, 0.78, 0.94)
+			env.fog_depth_begin = 130.0
+			env.fog_depth_end = 560.0
 
 	sky.sky_material = sky_mat
 	env.background_mode = Environment.BG_SKY
 	env.sky = sky
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	env.tonemap_mode = Environment.TONE_MAPPER_ACES
-	env.tonemap_exposure = 1.05
+	env.tonemap_exposure = 0.94
 	env.glow_enabled = true
-	env.glow_intensity = 0.45
-	env.glow_bloom = 0.12
-	env.ssao_enabled = true
-	env.ssao_intensity = 1.2
+	env.glow_intensity = 0.35
+	env.glow_bloom = 0.03
+	env.glow_hdr_threshold = 1.25
+	env.ssao_enabled = high_graphics
+	env.ssao_intensity = 1.35
 	env.fog_enabled = true
-	env.fog_mode = Environment.FOG_MODE_EXPONENTIAL
+	env.fog_mode = Environment.FOG_MODE_DEPTH
+	env.fog_density = 0.65
+	env.fog_sky_affect = 0.12
 
 	var world_env := WorldEnvironment.new()
 	world_env.name = "WorldEnvironment"
@@ -92,11 +99,11 @@ static func _build_terrain_mesh(parent: Node3D, track_data: TrackData, theme: St
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 
-	# Normalized lateral offsets across piste (-1..1) and canyon flanks (-3.2..3.2)
+	# Wide natural alpine mountainside cross-section (-6.4x to +6.4x piste width)
 	var lat_factors: PackedFloat32Array = PackedFloat32Array([
-		-3.2, -2.5, -1.9, -1.45, -1.15, -1.0, -0.82, -0.62, -0.42, -0.22,
+		-6.4, -4.8, -3.5, -2.5, -1.8, -1.35, -1.08, -0.95, -0.75, -0.50, -0.25,
 		0.0,
-		0.22, 0.42, 0.62, 0.82, 1.0, 1.15, 1.45, 1.9, 2.5, 3.2
+		0.25, 0.50, 0.75, 0.95, 1.08, 1.35, 1.8, 2.5, 3.5, 4.8, 6.4
 	])
 	var cols: int = lat_factors.size()
 	var rows: int = track_data.sample_s.size()
@@ -166,14 +173,14 @@ static func _build_terrain_mesh(parent: Node3D, track_data: TrackData, theme: St
 		snow_mat.shader = shader
 		match theme:
 			"golden_glacier":
-				snow_mat.set_shader_parameter("snow_color", Color(0.98, 0.94, 0.92))
-				snow_mat.set_shader_parameter("deep_snow_color", Color(0.84, 0.82, 0.90))
-				snow_mat.set_shader_parameter("ice_color", Color(0.45, 0.78, 0.96))
+				snow_mat.set_shader_parameter("snow_color", Color(0.86, 0.82, 0.80))
+				snow_mat.set_shader_parameter("deep_snow_color", Color(0.60, 0.62, 0.74))
+				snow_mat.set_shader_parameter("ice_color", Color(0.24, 0.62, 0.92))
 			"night_floodlight":
-				snow_mat.set_shader_parameter("snow_color", Color(0.84, 0.90, 0.98))
-				snow_mat.set_shader_parameter("deep_snow_color", Color(0.62, 0.72, 0.88))
-				snow_mat.set_shader_parameter("ice_color", Color(0.36, 0.74, 0.98))
-				snow_mat.set_shader_parameter("kicker_color", Color(0.20, 0.90, 1.0))
+				snow_mat.set_shader_parameter("snow_color", Color(0.72, 0.80, 0.92))
+				snow_mat.set_shader_parameter("deep_snow_color", Color(0.42, 0.52, 0.72))
+				snow_mat.set_shader_parameter("ice_color", Color(0.22, 0.66, 0.96))
+				snow_mat.set_shader_parameter("kicker_color", Color(0.15, 0.88, 1.0))
 
 	var terrain := MeshInstance3D.new()
 	terrain.name = "SlopeTerrain"
@@ -206,11 +213,14 @@ static func _build_distant_mountains(parent: Node3D, track_data: TrackData, them
 		var c: Dictionary = track_data.sample_centerline(clampf(s, track_data.min_s, track_data.max_s))
 		var cpos: Vector3 = c["pos"]
 		for side: int in [-1, 1]:
-			var dist: float = rng.randf_range(120.0, 260.0)
-			var pos := Vector3(cpos.x + float(side) * dist, cpos.y - 45.0, -s + rng.randf_range(-35.0, 35.0))
-			var sx: float = rng.randf_range(55.0, 120.0)
-			var sy: float = rng.randf_range(95.0, 220.0)
-			var sz: float = rng.randf_range(55.0, 120.0)
+			var side_slope: float = float(c["side_slope"])
+			var is_valley: bool = (float(side) * side_slope) < 0.0
+			var dist: float = rng.randf_range(210.0, 380.0) if is_valley else rng.randf_range(165.0, 290.0)
+			var y_off: float = -115.0 if is_valley else -35.0
+			var pos := Vector3(cpos.x + float(side) * dist, cpos.y + y_off, -s + rng.randf_range(-40.0, 40.0))
+			var sx: float = rng.randf_range(65.0, 145.0)
+			var sy: float = rng.randf_range(115.0, 260.0)
+			var sz: float = rng.randf_range(65.0, 145.0)
 			var basis := Basis.from_euler(Vector3(0.0, rng.randf_range(0.0, TAU), 0.0)).scaled(Vector3(sx, sy, sz))
 			peak_transforms.append(Transform3D(basis, pos))
 		s += 110.0
@@ -261,26 +271,30 @@ static func _build_obstacles_and_forest(parent: Node3D, track_data: TrackData, t
 			var b := Basis.from_euler(Vector3(0.0, rot_y, 0.0)).scaled(Vector3(r * 1.1, h / 6.5, r * 1.1))
 			pine_transforms.append(Transform3D(b, pos))
 
-	# 2. Dense scenic forest & cliffs lining both sides of the piste
-	var forest_step: float = 9.0 if theme == "day_alpine" else 13.0
+	# 2. Natural alpine forest & rocks distributed across the mountainside (denser uphill, sparser opening to valley)
+	var forest_step: float = 9.5 if theme == "day_alpine" else 13.5
 	var s: float = -20.0
 	while s < track_data.total_length + 60.0:
 		var c: Dictionary = track_data.sample_centerline(s)
 		var hw: float = float(c["half_width"])
+		var side_slope: float = float(c["side_slope"])
 		for side: int in [-1, 1]:
-			var trees_here: int = 3 if theme == "day_alpine" else 2
+			var is_valley: bool = (float(side) * side_slope) < -0.05
+			var trees_here: int = (1 if is_valley else 4) if theme == "day_alpine" else (1 if is_valley else 2)
 			for _j: int in range(trees_here):
-				var lat: float = float(side) * (hw + rng.randf_range(2.8, hw * 2.0))
-				var surf: Dictionary = track_data.get_surface_height_and_meta(s + rng.randf_range(-3.0, 3.0), lat)
+				var min_lat: float = hw + (6.5 if is_valley else 3.2)
+				var max_lat: float = hw * (3.6 if is_valley else 4.2)
+				var lat: float = float(side) * rng.randf_range(min_lat, max_lat)
+				var surf: Dictionary = track_data.get_surface_height_and_meta(s + rng.randf_range(-3.5, 3.5), lat)
 				var pos: Vector3 = surf["pos"]
 				var rot_y: float = rng.randf_range(0.0, TAU)
-				if theme == "golden_glacier" and rng.randf() < 0.45:
-					var sc: float = rng.randf_range(1.6, 4.2)
+				if theme == "golden_glacier" and rng.randf() < 0.48:
+					var sc: float = rng.randf_range(1.8, 4.6)
 					var b := Basis.from_euler(Vector3(0.0, rot_y, 0.0)).scaled(Vector3(sc, sc * 0.9, sc * 0.85))
 					rock_transforms.append(Transform3D(b, pos + Vector3(0.0, sc * 0.25, 0.0)))
 				else:
-					var h_sc: float = rng.randf_range(0.85, 1.75)
-					var w_sc: float = rng.randf_range(0.9, 1.45)
+					var h_sc: float = rng.randf_range(0.85, 1.9)
+					var w_sc: float = rng.randf_range(0.9, 1.5)
 					var b := Basis.from_euler(Vector3(0.0, rot_y, 0.0)).scaled(Vector3(w_sc, h_sc, w_sc))
 					pine_transforms.append(Transform3D(b, pos))
 		s += forest_step
@@ -314,6 +328,87 @@ static func _build_obstacles_and_forest(parent: Node3D, track_data: TrackData, t
 		rock_mmi.multimesh = rock_mm
 		rock_mmi.material_override = vcol_mat
 		parent.add_child(rock_mmi)
+
+
+static func _build_piste_markers_and_fences(parent: Node3D, track_data: TrackData) -> void:
+	var pole_transforms_l: Array[Transform3D] = []
+	var pole_transforms_r: Array[Transform3D] = []
+	var fence_transforms: Array[Transform3D] = []
+
+	var s: float = 16.0
+	while s < track_data.total_length - 12.0:
+		var c: Dictionary = track_data.sample_centerline(s)
+		var hw: float = float(c["half_width"])
+		var side_slope: float = float(c["side_slope"])
+		var c_fwd: Vector3 = c["forward"]
+		var fwd_flat := Vector3(c_fwd.x, 0.0, c_fwd.z).normalized()
+
+		# Left & right alpine piste boundary poles
+		var pos_l: Vector3 = track_data.get_surface_height_and_meta(s, -(hw + 0.6))["pos"]
+		var pos_r: Vector3 = track_data.get_surface_height_and_meta(s, (hw + 0.6))["pos"]
+		pole_transforms_l.append(Transform3D(Basis.IDENTITY, pos_l + Vector3(0.0, 1.15, 0.0)))
+		pole_transforms_r.append(Transform3D(Basis.IDENTITY, pos_r + Vector3(0.0, 1.15, 0.0)))
+
+		# Orange alpine safety nets along steeper valley drop-off edges
+		if absf(side_slope) > 0.16:
+			var valley_side: float = -1.0 if side_slope > 0.0 else 1.0
+			for seg_off: float in [0.0, 7.5, 15.0]:
+				var fs: float = s + seg_off
+				if fs >= track_data.total_length - 10.0:
+					break
+				var fc: Dictionary = track_data.sample_centerline(fs)
+				var fhw: float = float(fc["half_width"])
+				var fpos: Vector3 = track_data.get_surface_height_and_meta(fs, valley_side * (fhw + 2.0))["pos"]
+				var basis := Basis.looking_at(fwd_flat, Vector3.UP) if fwd_flat.length_squared() > 0.001 else Basis.IDENTITY
+				fence_transforms.append(Transform3D(basis, fpos + Vector3(0.0, 0.72, 0.0)))
+
+		s += 32.0
+
+	var pole_mesh := CylinderMesh.new()
+	pole_mesh.top_radius = 0.07
+	pole_mesh.bottom_radius = 0.08
+	pole_mesh.height = 2.4
+
+	if not pole_transforms_l.is_empty():
+		var mat_l := StandardMaterial3D.new()
+		mat_l.albedo_color = Color(0.92, 0.22, 0.18)
+		mat_l.roughness = 0.4
+		_add_multimesh(parent, "PistePolesLeft", pole_mesh, mat_l, pole_transforms_l)
+
+	if not pole_transforms_r.is_empty():
+		var mat_r := StandardMaterial3D.new()
+		mat_r.albedo_color = Color(0.18, 0.56, 0.96)
+		mat_r.roughness = 0.4
+		_add_multimesh(parent, "PistePolesRight", pole_mesh, mat_r, pole_transforms_r)
+
+	if not fence_transforms.is_empty():
+		var fence_mesh := BoxMesh.new()
+		fence_mesh.size = Vector3(0.12, 1.35, 7.2)
+		var fence_mat := StandardMaterial3D.new()
+		fence_mat.albedo_color = Color(0.98, 0.44, 0.12, 0.76)
+		fence_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		fence_mat.roughness = 0.65
+		_add_multimesh(parent, "SafetyFences", fence_mesh, fence_mat, fence_transforms)
+
+
+static func _add_multimesh(
+	parent: Node3D,
+	node_name: String,
+	mesh: Mesh,
+	mat: Material,
+	transforms: Array[Transform3D]
+) -> void:
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.mesh = mesh
+	mm.instance_count = transforms.size()
+	for i: int in range(transforms.size()):
+		mm.set_instance_transform(i, transforms[i])
+	var mmi := MultiMeshInstance3D.new()
+	mmi.name = node_name
+	mmi.multimesh = mm
+	mmi.material_override = mat
+	parent.add_child(mmi)
 
 
 static func _build_gates_and_arches(parent: Node3D, track_data: TrackData) -> void:

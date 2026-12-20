@@ -14,6 +14,8 @@ var _speed_label: Label = null
 var _charge_bar: ProgressBar = null
 var _trick_banner: Label = null
 var _trick_flash_timer: float = 0.0
+var _split_banner: Label = null
+var _split_flash_timer: float = 0.0
 
 
 func setup(rider: Snowboarder, score_enabled: bool, show_rank: bool) -> void:
@@ -23,6 +25,7 @@ func setup(rider: Snowboarder, score_enabled: bool, show_rank: bool) -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_build_hud(show_rank)
 	_rider.trick_landed.connect(_on_trick_landed)
+	_rider.checkpoint_reached.connect(_on_checkpoint_reached)
 
 
 func update_hud(delta: float, rank: int, total_riders: int) -> void:
@@ -53,6 +56,13 @@ func update_hud(delta: float, rank: int, total_riders: int) -> void:
 	if _score_enabled:
 		_score_label.text = "%d Pkt.  (x%d)" % [_rider.total_score, _rider.combo_multiplier]
 
+	if _split_flash_timer > 0.0:
+		_split_flash_timer -= delta
+		_split_banner.modulate.a = clampf(_split_flash_timer / 0.55, 0.0, 1.0)
+		_split_banner.visible = true
+	else:
+		_split_banner.visible = false
+
 	if not _rider.is_grounded and not _rider.active_trick_text.is_empty():
 		_trick_banner.text = _rider.active_trick_text
 		_trick_banner.modulate = Color(1.0, 0.92, 0.45, 1.0)
@@ -72,6 +82,16 @@ func _on_trick_landed(label: String, points: int, clean: bool) -> void:
 		_trick_banner.text = label
 	_trick_banner.modulate = Color(0.35, 1.0, 0.62, 1.0) if clean else Color(1.0, 0.42, 0.35, 1.0)
 	_trick_flash_timer = 1.6
+
+
+func _on_checkpoint_reached(cp_index: int, split_time: float, delta_time: float, has_delta: bool) -> void:
+	if has_delta:
+		_split_banner.text = "Checkpoint %d   %s  (%s)" % [cp_index, GameState.format_time(split_time), GameState.format_delta(delta_time)]
+		_split_banner.modulate = Color(0.32, 1.0, 0.58, 1.0) if delta_time <= 0.0 else Color(1.0, 0.46, 0.38, 1.0)
+	else:
+		_split_banner.text = "Checkpoint %d   %s" % [cp_index, GameState.format_time(split_time)]
+		_split_banner.modulate = Color(0.75, 0.92, 1.0, 1.0)
+	_split_flash_timer = 2.2
 
 
 func _build_hud(show_rank: bool) -> void:
@@ -108,33 +128,43 @@ func _build_hud(show_rank: bool) -> void:
 	_surface_label = _make_hud_label("", 15, Color(0.5, 0.9, 1.0))
 	tl.add_child(_surface_label)
 
-	var tr := VBoxContainer.new()
-	tr.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	top.add_child(tr)
+	var top_right := VBoxContainer.new()
+	top_right.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	top.add_child(top_right)
 
 	_time_label = _make_hud_label("00:00.00", 24, Color(1.0, 1.0, 1.0))
 	_time_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	tr.add_child(_time_label)
+	top_right.add_child(_time_label)
 
 	_progress_label = _make_hud_label("0%", 14, Color(0.75, 0.88, 1.0))
 	_progress_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	tr.add_child(_progress_label)
+	top_right.add_child(_progress_label)
 
 	_score_label = _make_hud_label("0 Pkt.  (x1)", 17, Color(1.0, 0.86, 0.35))
 	_score_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	_score_label.visible = _score_enabled
-	tr.add_child(_score_label)
+	top_right.add_child(_score_label)
 
-	# Center Trick Banner
+	# Center Trick & Checkpoint Split Banners
 	var center_box := CenterContainer.new()
 	center_box.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	center_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root.add_child(center_box)
 
+	var center_stack := VBoxContainer.new()
+	center_stack.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	center_stack.add_theme_constant_override("separation", 6)
+	center_box.add_child(center_stack)
+
+	_split_banner = _make_hud_label("", 22, Color(0.35, 1.0, 0.62))
+	_split_banner.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_split_banner.visible = false
+	center_stack.add_child(_split_banner)
+
 	_trick_banner = _make_hud_label("", 28, Color(1.0, 0.95, 0.45))
 	_trick_banner.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_trick_banner.visible = false
-	center_box.add_child(_trick_banner)
+	center_stack.add_child(_trick_banner)
 
 	# Bottom Right Speedometer & Jump Charge
 	var bottom := HBoxContainer.new()

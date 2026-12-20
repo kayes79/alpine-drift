@@ -2,6 +2,24 @@
 
 Alle relevanten Änderungen an **Alpine Drift** werden in dieser Datei nach [Semantic Versioning](https://semver.org/) dokumentiert.
 
+## [0.2.0] - 2026-12-20
+
+### Added
+- **Natürliches alpines Bergflanken-Terrain** (`TrackData` + `TrackBuilder`): Asymmetrische Bergflanken mit offener Talseite und Panoramablick statt symmetrischer Pipe, mehrstufiges `FastNoiseLite`-Relief (FBM), rote/blaue Pisten-Begrenzungsstangen, orange Sicherheits-Fangnetze an Tal-Außenkurven sowie sanfte Off-Piste-Rückführung.
+- **Steilheits-basiertes Fels-/Schnee-Blending** im `alpine_snow.gdshader`: Steile Hänge abseits der Piste zeigen automatisch alpines Granit-Gestein.
+- **Artikulierter 3D-Snowboarder (`RiderRig`)**: Geschwungenes Twin-Tip-Snowboard mit Bindungen & Boots, 2-Gelenk-Kniebeugung, dynamische Balance-/Tuck-/Lande- & Indy-Grab-Animationen, Freeride-Rucksack, flatternder Schal und Helm mit Skibrille.
+- **Checkpoint-Zwischenzeiten (Split-Deltas):** Live-Einblendung der Zwischenzeit inkl. grünem/rotem Delta zur eigenen Bestzeit sowie Speicherung der Rekord-Splits in `GameState`.
+- **Lande- & Kollisions-Feedback:** Knie-Federung, einmaliger Schneewolken-Burst (`GPUParticles3D`) und subtiler Kamera-Punch bei Landungen und Hindernis-Kontakten.
+- **Vollbildmodus & Grafik-Option:** Umschaltbar per `F11` / `Alt+Enter` sowie im Hauptmenü und Pause-Menü; zusätzliche Grafik-Stufe (SSAO, 4-Split-Schatten, MSAA) im Hauptmenü.
+
+## [0.1.1] - 2026-12-20
+
+### Fixed
+- Whiteout-/Überbelichtungs-Problem im 3D-Rendering behoben: Nebel auf `FOG_MODE_DEPTH` (ab 130 m, `fog_sky_affect = 0.12`) umgestellt, Beleuchtung/Bloom kalibriert und Pisten-/Schnee-Kontrast im `alpine_snow.gdshader` deutlich verstärkt.
+- `ChaseCamera` folgt nun der echten 3D-Hangneigung bergab, sodass Snowboarder, Piste, Bäume und Bergpanorama sauber im Bild liegen.
+- `Esc` (Pause/Menü) und `R` (Neustart) auf direktes `_input()` umgestellt und anklickbaren **Pause / Menü**-Button oben in der Mitte ergänzt.
+- Beide GDScript-Warnungen (`UNUSED_PARAMETER` in `snowboarder.gd` und `SHADOWED_VARIABLE_BASE_CLASS` in `hud_panel.gd`) beseitigt.
+
 ## [0.1.0] - 2026-12-20
 
 ### Added

@@ -4,10 +4,30 @@ const RECORDS_PATH: String = "user://alpine_drift_records.json"
 
 var config: RunConfig = RunConfig.new()
 var records: Dictionary = {}
+var high_graphics: bool = true
 
 
 func _ready() -> void:
 	_load_records()
+
+
+func is_fullscreen() -> bool:
+	var mode: DisplayServer.WindowMode = DisplayServer.window_get_mode()
+	return (
+		mode == DisplayServer.WINDOW_MODE_FULLSCREEN
+		or mode == DisplayServer.WINDOW_MODE_EXCLUSIVE_FULLSCREEN
+	)
+
+
+func set_fullscreen(enabled: bool) -> void:
+	if enabled:
+		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_EXCLUSIVE_FULLSCREEN)
+	else:
+		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_WINDOWED)
+
+
+func toggle_fullscreen() -> void:
+	set_fullscreen(not is_fullscreen())
 
 
 func get_track_record(track_id: String) -> Dictionary:
@@ -16,11 +36,18 @@ func get_track_record(track_id: String) -> Dictionary:
 	return {
 		"best_time": -1.0,
 		"best_score": 0,
+		"best_splits": [],
 		"ghost_samples": [],
 	}
 
 
-func save_run_result(track_id: String, time_sec: float, score: int, ghost_samples: Array) -> Dictionary:
+func save_run_result(
+	track_id: String,
+	time_sec: float,
+	score: int,
+	ghost_samples: Array,
+	splits: Array = []
+) -> Dictionary:
 	var rec: Dictionary = get_track_record(track_id).duplicate(true)
 	var new_best_time: bool = false
 	var new_best_score: bool = false
@@ -29,6 +56,7 @@ func save_run_result(track_id: String, time_sec: float, score: int, ghost_sample
 	if time_sec > 0.0 and (prev_time < 0.0 or time_sec < prev_time):
 		rec["best_time"] = snappedf(time_sec, 0.001)
 		rec["ghost_samples"] = ghost_samples
+		rec["best_splits"] = splits
 		new_best_time = true
 
 	var prev_score: int = int(rec.get("best_score", 0))
@@ -52,6 +80,11 @@ func format_time(seconds: float) -> String:
 	var mins: int = int(seconds / 60.0)
 	var secs: float = fmod(seconds, 60.0)
 	return "%02d:%05.2f" % [mins, secs]
+
+
+func format_delta(delta_sec: float) -> String:
+	var sign_str: String = "+" if delta_sec >= 0.0 else "-"
+	return "%s%.2fs" % [sign_str, absf(delta_sec)]
 
 
 func _load_records() -> void:

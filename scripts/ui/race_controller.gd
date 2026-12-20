@@ -50,11 +50,14 @@ func _setup_race() -> void:
 	svc1.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	cell1.add_child(svc1)
 
+	var shared_world := World3D.new()
+
 	var vp1 := SubViewport.new()
 	vp1.name = "ViewportP1"
+	vp1.world_3d = shared_world
 	vp1.handle_input_locally = false
-	vp1.msaa_3d = Viewport.MSAA_4X
-	vp1.positional_shadow_atlas_size = 4096
+	vp1.msaa_3d = Viewport.MSAA_4X if GameState.high_graphics else Viewport.MSAA_2X
+	vp1.positional_shadow_atlas_size = 4096 if GameState.high_graphics else 2048
 	svc1.add_child(vp1)
 
 	_world_root = Node3D.new()
@@ -62,7 +65,7 @@ func _setup_race() -> void:
 	_world_root.process_mode = Node.PROCESS_MODE_PAUSABLE
 	vp1.add_child(_world_root)
 
-	TrackBuilder.build_track_world(_world_root, _track_data)
+	TrackBuilder.build_track_world(_world_root, _track_data, GameState.high_graphics)
 
 	# --- SPAWN RIDERS ---
 	var is_2p: bool = (cfg.player_count == 2)
@@ -100,9 +103,9 @@ func _setup_race() -> void:
 		vp2 = SubViewport.new()
 		vp2.name = "ViewportP2"
 		vp2.handle_input_locally = false
-		vp2.msaa_3d = Viewport.MSAA_4X
-		vp2.positional_shadow_atlas_size = 4096
-		vp2.world_3d = vp1.world_3d
+		vp2.msaa_3d = Viewport.MSAA_4X if GameState.high_graphics else Viewport.MSAA_2X
+		vp2.positional_shadow_atlas_size = 4096 if GameState.high_graphics else 2048
+		vp2.world_3d = shared_world
 		svc2.add_child(vp2)
 
 		p2 = _spawn_rider("Spieler 2", Color(1.0, 0.48, 0.14), 2.4, false, cfg.p2_input)
@@ -176,6 +179,8 @@ func _spawn_rider(
 	rider.name = p_name.replace(" ", "_")
 	rider.process_mode = Node.PROCESS_MODE_PAUSABLE
 	_world_root.add_child(rider)
+	var rec: Dictionary = GameState.get_track_record(GameState.config.track_id)
+	var ref_splits: Array = rec.get("best_splits", [])
 	rider.setup(
 		_track_data,
 		p_name,
@@ -185,7 +190,8 @@ func _spawn_rider(
 		scheme,
 		GameState.config.enable_score_attack,
 		ai_diff,
-		ai_seed
+		ai_seed,
+		ref_splits
 	)
 	rider.finished_race.connect(_on_rider_finished)
 	_all_riders.append(rider)
@@ -223,18 +229,21 @@ func _process(delta: float) -> void:
 		_huds[i].update_hud(delta, rank, sorted_riders.size())
 
 
-func _unhandled_input(event: InputEvent) -> void:
+func _input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed and not event.echo:
 		var k: InputEventKey = event
 		if k.keycode == KEY_ESCAPE and not _results_shown:
 			_toggle_pause()
+			get_viewport().set_input_as_handled()
 		elif k.keycode == KEY_R:
 			get_tree().paused = false
 			restart_requested.emit()
+			get_viewport().set_input_as_handled()
 	elif event is InputEventJoypadButton and event.pressed:
 		var jb: InputEventJoypadButton = event
 		if jb.button_index == JOY_BUTTON_START and not _results_shown:
 			_toggle_pause()
+			get_viewport().set_input_as_handled()
 
 
 func _compare_riders(a: Snowboarder, b: Snowboarder) -> bool:
@@ -270,7 +279,8 @@ func _show_results() -> void:
 				cfg.track_id,
 				r.finish_time,
 				r.total_score if cfg.enable_score_attack else 0,
-				r.ghost_samples
+				r.ghost_samples,
+				r.checkpoint_splits
 			)
 			if bool(saved["new_best_time"]):
 				badge += "  ★ NEUE BESTZEIT!"
@@ -293,6 +303,24 @@ func _toggle_pause() -> void:
 
 
 func _build_overlays() -> void:
+	# Always-accessible top-center Pause / Menu button
+	var top_bar := HBoxContainer.new()
+	top_bar.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
+	top_bar.offset_top = 10
+	top_bar.alignment = BoxContainer.ALIGNMENT_CENTER
+	top_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(top_bar)
+
+	var pause_btn := Button.new()
+	pause_btn.text = "⏸ Pause / Menü (Esc)"
+	pause_btn.focus_mode = Control.FOCUS_NONE
+	pause_btn.add_theme_font_size_override("font_size", 14)
+	pause_btn.pressed.connect(func() -> void:
+		if not _results_shown:
+			_toggle_pause()
+	)
+	top_bar.add_child(pause_btn)
+
 	# Countdown Center Label
 	var cd_center := CenterContainer.new()
 	cd_center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -311,6 +339,7 @@ func _build_overlays() -> void:
 	_pause_overlay = _make_modal_overlay("PAUSE", "")
 	var p_btns: VBoxContainer = _pause_overlay.get_meta("buttons_box")
 	p_btns.add_child(_make_action_btn("Weiterfahren", _toggle_pause))
+	p_btns.add_child(_make_action_btn("Vollbild umschalten (F11)", func() -> void: GameState.toggle_fullscreen()))
 	p_btns.add_child(_make_action_btn("Strecke neu starten (R)", func() -> void:
 		get_tree().paused = false
 		restart_requested.emit()
