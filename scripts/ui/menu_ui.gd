@@ -371,6 +371,23 @@ func _build_ui() -> void:
 	controls_hint.add_theme_color_override("font_color", Color(0.70, 0.80, 0.92))
 	footer.add_child(controls_hint)
 
+	var quit_btn := Button.new()
+	quit_btn.text = "Beenden"
+	quit_btn.custom_minimum_size = Vector2(130, 58)
+	quit_btn.add_theme_font_size_override("font_size", 17)
+	var quit_style := StyleBoxFlat.new()
+	quit_style.bg_color = Color(0.55, 0.16, 0.18)
+	quit_style.set_corner_radius_all(10)
+	quit_btn.add_theme_stylebox_override("normal", quit_style)
+	var quit_hover := quit_style.duplicate() as StyleBoxFlat
+	quit_hover.bg_color = Color(0.72, 0.22, 0.24)
+	quit_btn.add_theme_stylebox_override("hover", quit_hover)
+	quit_btn.pressed.connect(func() -> void:
+		GameState.save_settings()
+		get_tree().quit()
+	)
+	footer.add_child(quit_btn)
+
 	var start_btn := Button.new()
 	start_btn.text = "ABFAHRT STARTEN  ▶"
 	start_btn.custom_minimum_size = Vector2(270, 58)

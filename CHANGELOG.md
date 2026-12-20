@@ -2,6 +2,11 @@
 
 Alle relevanten Änderungen an **Alpine Drift** werden in dieser Datei nach [Semantic Versioning](https://semver.org/) dokumentiert.
 
+## [0.4.3] - 2026-12-20
+
+### Added
+- **„Beenden“ / „Spiel beenden“-Button** im Hauptmenü und im Pause-Menü (wichtig für Vollbildmodus & kompilierte Windows-`.exe`).
+
 ## [0.4.2] - 2026-12-20
 
 ### Fixed

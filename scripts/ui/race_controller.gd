@@ -389,6 +389,11 @@ func _build_overlays() -> void:
 		get_tree().paused = false
 		return_to_menu_requested.emit()
 	))
+	p_btns.add_child(_make_action_btn("Spiel beenden", func() -> void:
+		get_tree().paused = false
+		GameState.save_settings()
+		get_tree().quit()
+	))
 	_pause_overlay.visible = false
 	add_child(_pause_overlay)
 
