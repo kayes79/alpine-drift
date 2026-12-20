@@ -216,13 +216,27 @@ func _build_features() -> void:
 			continue
 
 		var is_box: bool = (str(track_def.get("id", "")) == "alpine_pines") or (i % 2 == 0)
+		var r_height: float = 0.85 if is_box else 1.05
+		var r_hw: float = 1.20 if is_box else 0.55
+		var s_end: float = s_start + r_len
+		var p0: Vector3 = get_surface_height_and_meta(s_start, r_lat)["pos"] + Vector3(0.0, r_height, 0.0)
+		var p1: Vector3 = get_surface_height_and_meta(s_end, r_lat)["pos"] + Vector3(0.0, r_height, 0.0)
+		var p_entry: Vector3 = get_surface_height_and_meta(s_start - 4.2, r_lat)["pos"]
+		var span: float = p0.distance_to(p1)
+		var dir: Vector3 = (p1 - p0).normalized()
 		rails.append({
 			"s_start": s_start,
+			"s_end": s_end,
 			"length": r_len,
 			"lat_center": r_lat,
-			"half_width": 1.15 if is_box else 0.55,
-			"height": 0.85 if is_box else 1.10,
+			"half_width": r_hw,
+			"height": r_height,
 			"kind": "box" if is_box else "rail",
+			"p_entry": p_entry,
+			"p0": p0,
+			"p1": p1,
+			"dir": dir,
+			"span": span,
 		})
 
 	# 3c. Risk-Reward Shortcut Boost Gates (placed on tight inside/edge lines!)

@@ -2,6 +2,11 @@
 
 Alle relevanten Änderungen an **Alpine Drift** werden in dieser Datei nach [Semantic Versioning](https://semver.org/) dokumentiert.
 
+## [0.4.2] - 2026-12-20
+
+### Fixed
+- **Rail- & Funbox-Grinding überarbeitet:** Jede Rail/Funbox besitzt nun eine angeschrägte Anfahrtsrampe; 3D-Geometrie und Grind-Pfad nutzen exakt dieselben 3D-Koordinaten (`p0 → p1`), das magnetische Einrasten funktioniert sowohl beim direkten Auffahren als auch beim Aufspringen, und seitliche Treffer unterhalb des Decks prallen nun solide ab (kein Hindurchfahren mehr).
+
 ## [0.4.1] - 2026-12-20
 
 ### Added

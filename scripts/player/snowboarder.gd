@@ -60,6 +60,7 @@ var active_trick_text: String = ""
 var last_surface_y: float = 0.0
 var is_grinding: bool = false
 var _active_rail: Dictionary = {}
+var _grind_dist: float = 0.0
 var _grind_time: float = 0.0
 var _rail_cooldown: float = 0.0
 var _triggered_boost_gates: Dictionary = {}
@@ -138,6 +139,7 @@ func reset_to_start(start_lat: float) -> void:
 	active_trick_text = ""
 	is_grinding = false
 	_active_rail = {}
+	_grind_dist = 0.0
 	_grind_time = 0.0
 	_rail_cooldown = 0.0
 	_triggered_boost_gates.clear()
@@ -421,65 +423,110 @@ func _step_airborne(delta: float, steer: float, throttle: float, grab_held: bool
 
 
 func _try_engage_rail() -> void:
-	if _rail_cooldown > 0.0 or has_finished or velocity.y > 4.5:
+	if _rail_cooldown > 0.0 or has_finished:
 		return
+
 	for r: Dictionary in track_data.rails:
 		var s0: float = float(r["s_start"])
-		var s1: float = s0 + float(r["length"])
-		if current_s < s0 - 0.8 or current_s > s1 - 1.2:
+		var s1: float = float(r["s_end"])
+		# Quick broad-phase cull along track s
+		if current_s < s0 - 7.5 or current_s > s1 + 2.0:
 			continue
-		var r_lat: float = float(r["lat_center"])
+
+		var p0: Vector3 = r["p0"]
+		var dir: Vector3 = r["dir"]
+		var span: float = float(r["span"])
 		var r_hw: float = float(r["half_width"])
-		if absf(current_lateral - r_lat) > r_hw + 0.80:
-			continue
-		var rail_surf: Dictionary = track_data.get_surface_height_and_meta(current_s, r_lat)
-		var rpos: Vector3 = rail_surf["pos"]
-		var deck_y: float = float(rail_surf["y"]) + float(r["height"]) + 0.10
-		if global_position.y >= deck_y - 0.95 and global_position.y <= deck_y + 1.15:
-			is_grinding = true
-			is_grounded = true
-			_active_rail = r
-			_grind_time = 0.0
-			air_spin_deg = 0.0
-			air_flip_deg = 0.0
-			grab_time = 0.0
-			global_position = Vector3(rpos.x, deck_y, rpos.z)
-			if not is_ai:
-				SoundManager.play_land(0.35)
-			return
+		var r_right: Vector3 = dir.cross(Vector3.UP).normalized()
+
+		var rel: Vector3 = global_position - p0
+		var along: float = rel.dot(dir)
+		var lat_offset: float = rel.dot(r_right)
+		var abs_lat: float = absf(lat_offset)
+
+		# 1. Approaching via the front entry ramp (-4.4m .. +2.5m): smoothly lock onto top deck even while grounded!
+		if along >= -4.4 and along <= 2.8 and abs_lat <= r_hw + 0.90:
+			var clamped_along: float = clampf(along, 0.0, maxf(span - 1.5, 0.1))
+			var lock_pt: Vector3 = p0 + dir * clamped_along
+			if global_position.y >= lock_pt.y - 1.55 and global_position.y <= lock_pt.y + 1.85:
+				_engage_rail(r, clamped_along, lock_pt)
+				return
+
+		# 2. Jumping/dropping onto the rail/box anywhere along its deck
+		if along >= 0.0 and along <= span - 1.0:
+			var deck_pt: Vector3 = p0 + dir * along
+			var dy: float = global_position.y - deck_pt.y
+			if abs_lat <= r_hw + 0.85 and dy >= -0.55 and dy <= 1.75 and velocity.y <= 7.5:
+				_engage_rail(r, along, deck_pt)
+				return
+
+			# 3. Solid side collision when grounded below the deck so rider NEVER passes through a rail or box!
+			if abs_lat < r_hw + 0.58 and dy < -0.50 and hit_cooldown <= 0.0:
+				var push_sign: float = 1.0 if lat_offset >= 0.0 else -1.0
+				var push_vec: Vector3 = r_right * push_sign
+				var overlap: float = (r_hw + 0.65) - abs_lat
+				global_position += push_vec * overlap
+				velocity = velocity * 0.72 + push_vec * 6.5
+				wobble_timer = 0.4
+				hit_cooldown = 0.35
+				_trigger_snow_burst()
+				impact_occurred.emit(0.65)
+				if not is_ai:
+					SoundManager.play_trick(false)
+				return
+
+
+func _engage_rail(r: Dictionary, start_dist: float, lock_pt: Vector3) -> void:
+	is_grinding = true
+	is_grounded = true
+	_active_rail = r
+	_grind_dist = start_dist
+	_grind_time = 0.0
+	air_spin_deg = 0.0
+	air_flip_deg = 0.0
+	grab_time = 0.0
+	global_position = lock_pt + Vector3(0.0, 0.08, 0.0)
+	if not is_ai:
+		SoundManager.play_land(0.35)
 
 
 func _step_grinding(delta: float, steer: float, jump_held: bool) -> void:
 	_grind_time += delta
-	var s0: float = float(_active_rail["s_start"])
-	var s1: float = s0 + float(_active_rail["length"])
-	var r_lat: float = float(_active_rail["lat_center"])
+	var p0: Vector3 = _active_rail["p0"]
+	var dir: Vector3 = _active_rail["dir"]
+	var span: float = float(_active_rail["span"])
 	var is_box: bool = str(_active_rail["kind"]) == "box"
 
-	var speed: float = maxf(velocity.length(), 19.0 * speed_scale)
-	speed = minf(speed + 3.2 * speed_scale * delta, 44.0 * speed_scale)
+	var speed: float = maxf(velocity.length(), 20.0 * speed_scale)
+	speed = minf(speed + 3.6 * speed_scale * delta, 44.0 * speed_scale)
 
-	var next_s: float = current_s + speed * delta
-	var surf: Dictionary = track_data.sample_surface(next_s, r_lat)
-	var spos: Vector3 = surf["pos"]
-	var deck_y: float = float(surf["y"]) + float(_active_rail["height"]) + 0.10
-	var s_fwd: Vector3 = surf["forward"]
-	heading_yaw = atan2(-s_fwd.x, -s_fwd.z)
-	surface_normal = surf["normal"]
-	velocity = s_fwd * speed
-	global_position = Vector3(spos.x, deck_y, spos.z)
-	current_s = next_s
-	current_lateral = r_lat
+	_grind_dist += speed * delta
+	var clamped_d: float = minf(_grind_dist, span)
+	var rail_pos: Vector3 = p0 + dir * clamped_d
+
+	heading_yaw = atan2(-dir.x, -dir.z)
+	var r_right: Vector3 = dir.cross(Vector3.UP).normalized()
+	surface_normal = r_right.cross(dir).normalized()
+	if surface_normal.y < 0.0:
+		surface_normal = -surface_normal
+
+	velocity = dir * speed
+	global_position = rail_pos + Vector3(0.0, 0.08, 0.0)
+
+	var proj: Dictionary = track_data.project_world_pos(global_position, current_s)
+	current_s = float(proj["s"])
+	current_lateral = float(proj["lateral"])
+	progress = float(proj["progress"])
 	surface_type = "RAIL"
-	carve_roll = lerpf(carve_roll, -steer * 0.25, delta * 10.0)
+	carve_roll = lerpf(carve_roll, -steer * 0.28, delta * 10.0)
 
 	var label: String = "50-50 BOX GRIND" if is_box else "BOARDSLIDE"
-	var live_pts: int = int(_grind_time * 320.0) * combo_multiplier
+	var live_pts: int = int(_grind_time * 340.0) * combo_multiplier
 	if score_enabled:
 		active_trick_text = "%s!  +%d" % [label, live_pts]
 
 	var jump_pressed: bool = jump_held and not prev_jump_held
-	if jump_pressed or next_s >= s1:
+	if jump_pressed or _grind_dist >= span:
 		is_grinding = false
 		_rail_cooldown = 0.45
 		is_grounded = false
@@ -488,15 +535,15 @@ func _step_grinding(delta: float, steer: float, jump_held: bool) -> void:
 		air_flip_deg = 0.0
 		grab_time = 0.0
 		active_trick_text = ""
-		velocity.y = maxf(velocity.y, 0.0) + (10.8 if jump_pressed else 4.2)
-		boost_timer = maxf(boost_timer, 0.75)
-		if score_enabled and _grind_time > 0.15:
+		velocity.y = maxf(velocity.y, 0.0) + (11.2 if jump_pressed else 4.8)
+		boost_timer = maxf(boost_timer, 0.85)
+		if score_enabled and _grind_time > 0.12:
 			total_score += live_pts
 			combo_multiplier = mini(combo_multiplier + 1, 5)
 			trick_landed.emit(label + "!", live_pts, true)
 		if not is_ai:
 			SoundManager.play_jump()
-			if _grind_time > 0.25:
+			if _grind_time > 0.18:
 				SoundManager.play_trick(true)
 		_active_rail = {}
 

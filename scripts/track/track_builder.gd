@@ -488,45 +488,63 @@ static func _build_rails_and_boost_gates(parent: Node3D, track_data: TrackData) 
 	support_mat.metallic = 0.5
 	support_mat.roughness = 0.55
 
-	# 1. Grind Rails & Snowpark Funboxes following exact slope elevation
-	for r: Dictionary in track_data.rails:
-		var s0: float = float(r["s_start"])
-		var r_len: float = float(r["length"])
-		var s1: float = s0 + r_len
-		var lat: float = float(r["lat_center"])
-		var h: float = float(r["height"])
-		var is_box: bool = str(r["kind"]) == "box"
+	# 1. Grind Rails & Snowpark Funboxes using exact TrackData p0->p1 coordinates + entry ramps
+	var ramp_mat := StandardMaterial3D.new()
+	ramp_mat.albedo_color = Color(0.86, 0.91, 0.97)
+	ramp_mat.roughness = 0.65
 
-		var p0: Vector3 = track_data.get_surface_height_and_meta(s0, lat)["pos"] + Vector3(0.0, h, 0.0)
-		var p1: Vector3 = track_data.get_surface_height_and_meta(s1, lat)["pos"] + Vector3(0.0, h, 0.0)
+	for r: Dictionary in track_data.rails:
+		var h: float = float(r["height"])
+		var r_hw: float = float(r["half_width"])
+		var is_box: bool = str(r["kind"]) == "box"
+		var p_entry: Vector3 = r["p_entry"]
+		var p0: Vector3 = r["p0"]
+		var p1: Vector3 = r["p1"]
+		var dir: Vector3 = r["dir"]
+		var span: float = float(r["span"])
 		var mid: Vector3 = (p0 + p1) * 0.5
-		var span: float = p0.distance_to(p1)
-		var dir: Vector3 = (p1 - p0).normalized()
+
+		# Sloped entry ramp leading smoothly from snow level up to p0
+		var ramp_vec: Vector3 = p0 - p_entry
+		var ramp_len: float = ramp_vec.length()
+		if ramp_len > 0.5:
+			var ramp_dir: Vector3 = ramp_vec / ramp_len
+			var ramp := MeshInstance3D.new()
+			var ramp_mesh := BoxMesh.new()
+			ramp_mesh.size = Vector3(r_hw * 2.1 if is_box else 1.65, 0.24, ramp_len)
+			ramp.mesh = ramp_mesh
+			ramp.material_override = ramp_mat
+			ramp.position = (p_entry + p0) * 0.5 - Vector3(0.0, 0.12, 0.0)
+			ramp.basis = Basis.looking_at(ramp_dir, Vector3.UP)
+			park_root.add_child(ramp)
 
 		var deck := MeshInstance3D.new()
 		var deck_mesh := BoxMesh.new()
 		if is_box:
-			deck_mesh.size = Vector3(float(r["half_width"]) * 2.0, 0.28, span)
+			deck_mesh.size = Vector3(r_hw * 2.0, 0.30, span)
 			deck.material_override = box_top_mat
 		else:
-			deck_mesh.size = Vector3(0.28, 0.18, span)
+			deck_mesh.size = Vector3(0.32, 0.20, span)
 			deck.material_override = rail_mat
 		deck.mesh = deck_mesh
-		deck.position = mid
+		deck.position = mid - Vector3(0.0, 0.10, 0.0)
 		if dir.length_squared() > 0.001:
 			deck.basis = Basis.looking_at(dir, Vector3.UP)
 		park_root.add_child(deck)
 
-		# Support posts anchored cleanly into snow
+		# Support posts anchored cleanly beneath the exact 3D rail line
 		var post_mesh := BoxMesh.new()
-		post_mesh.size = Vector3(float(r["half_width"]) * 1.5 if is_box else 0.22, h + 0.6, 0.35)
-		for frac: float in [0.12, 0.5, 0.88]:
-			var ps: float = lerpf(s0, s1, frac)
-			var base_p: Vector3 = track_data.get_surface_height_and_meta(ps, lat)["pos"]
+		post_mesh.size = Vector3(r_hw * 1.85 if is_box else 0.24, h + 1.2, 0.40)
+		for frac: float in [0.06, 0.35, 0.65, 0.94]:
+			var rail_pt: Vector3 = p0.lerp(p1, frac)
 			var post := MeshInstance3D.new()
 			post.mesh = post_mesh
 			post.material_override = support_mat
-			post.position = base_p + Vector3(0.0, (h - 0.15) * 0.5, 0.0)
+			post.position = rail_pt - Vector3(0.0, (h + 1.2) * 0.5 + 0.15, 0.0)
+			if dir.length_squared() > 0.001:
+				var flat_dir := Vector3(dir.x, 0.0, dir.z).normalized()
+				if flat_dir.length_squared() > 0.001:
+					post.basis = Basis.looking_at(flat_dir, Vector3.UP)
 			park_root.add_child(post)
 
 	# 2. Glowing Risk-Reward Shortcut Boost Gates
