@@ -1,0 +1,171 @@
+class_name HudPanel
+extends Control
+
+var _rider: Snowboarder = null
+var _score_enabled: bool = true
+
+var _name_label: Label = null
+var _rank_label: Label = null
+var _surface_label: Label = null
+var _time_label: Label = null
+var _progress_label: Label = null
+var _score_label: Label = null
+var _speed_label: Label = null
+var _charge_bar: ProgressBar = null
+var _trick_banner: Label = null
+var _trick_flash_timer: float = 0.0
+
+
+func setup(rider: Snowboarder, score_enabled: bool, show_rank: bool) -> void:
+	_rider = rider
+	_score_enabled = score_enabled
+	mouse_filter = Control.MOUSE_FILTER_IGNORE
+	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_build_hud(show_rank)
+	_rider.trick_landed.connect(_on_trick_landed)
+
+
+func update_hud(delta: float, rank: int, total_riders: int) -> void:
+	if _rider == null:
+		return
+
+	_rank_label.text = "Platz %d / %d" % [rank, total_riders]
+	_time_label.text = GameState.format_time(_rider.run_timer)
+	_progress_label.text = "%d%%" % int(round(_rider.progress * 100.0))
+	_speed_label.text = "%d km/h" % int(round(_rider.get_speed_kmh()))
+	_charge_bar.value = _rider.crouch_charge * 100.0
+	_charge_bar.visible = _rider.crouch_charge > 0.03
+
+	match _rider.surface_type:
+		"ICE":
+			_surface_label.text = "EIS – WENIG GRIP"
+			_surface_label.add_theme_color_override("font_color", Color(0.45, 0.88, 1.0))
+		"KICKER":
+			_surface_label.text = "KICKER – SPRUNG!"
+			_surface_label.add_theme_color_override("font_color", Color(1.0, 0.65, 0.25))
+		"OFF_PISTE":
+			_surface_label.text = "TIEF-SCHNEE"
+			_surface_label.add_theme_color_override("font_color", Color(0.75, 0.85, 0.98))
+		_:
+			_surface_label.text = "BOOST!" if _rider.boost_timer > 0.0 else ""
+			_surface_label.add_theme_color_override("font_color", Color(0.35, 1.0, 0.60))
+
+	if _score_enabled:
+		_score_label.text = "%d Pkt.  (x%d)" % [_rider.total_score, _rider.combo_multiplier]
+
+	if not _rider.is_grounded and not _rider.active_trick_text.is_empty():
+		_trick_banner.text = _rider.active_trick_text
+		_trick_banner.modulate = Color(1.0, 0.92, 0.45, 1.0)
+		_trick_banner.visible = true
+	elif _trick_flash_timer > 0.0:
+		_trick_flash_timer -= delta
+		_trick_banner.modulate.a = clampf(_trick_flash_timer / 0.5, 0.0, 1.0)
+		_trick_banner.visible = true
+	else:
+		_trick_banner.visible = false
+
+
+func _on_trick_landed(label: String, points: int, clean: bool) -> void:
+	if points > 0:
+		_trick_banner.text = "%s  +%d" % [label, points]
+	else:
+		_trick_banner.text = label
+	_trick_banner.modulate = Color(0.35, 1.0, 0.62, 1.0) if clean else Color(1.0, 0.42, 0.35, 1.0)
+	_trick_flash_timer = 1.6
+
+
+func _build_hud(show_rank: bool) -> void:
+	var margin := MarginContainer.new()
+	margin.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	margin.add_theme_constant_override("margin_left", 18)
+	margin.add_theme_constant_override("margin_right", 18)
+	margin.add_theme_constant_override("margin_top", 14)
+	margin.add_theme_constant_override("margin_bottom", 14)
+	add_child(margin)
+
+	var root := VBoxContainer.new()
+	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	margin.add_child(root)
+
+	# Top Bar
+	var top := HBoxContainer.new()
+	top.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(top)
+
+	var tl := VBoxContainer.new()
+	tl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	tl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	top.add_child(tl)
+
+	_name_label = _make_hud_label(_rider.rider_name, 18, _rider.jacket_color)
+	tl.add_child(_name_label)
+
+	_rank_label = _make_hud_label("Platz 1 / 1", 16, Color(0.95, 0.97, 1.0))
+	_rank_label.visible = show_rank
+	tl.add_child(_rank_label)
+
+	_surface_label = _make_hud_label("", 15, Color(0.5, 0.9, 1.0))
+	tl.add_child(_surface_label)
+
+	var tr := VBoxContainer.new()
+	tr.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	top.add_child(tr)
+
+	_time_label = _make_hud_label("00:00.00", 24, Color(1.0, 1.0, 1.0))
+	_time_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	tr.add_child(_time_label)
+
+	_progress_label = _make_hud_label("0%", 14, Color(0.75, 0.88, 1.0))
+	_progress_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	tr.add_child(_progress_label)
+
+	_score_label = _make_hud_label("0 Pkt.  (x1)", 17, Color(1.0, 0.86, 0.35))
+	_score_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_score_label.visible = _score_enabled
+	tr.add_child(_score_label)
+
+	# Center Trick Banner
+	var center_box := CenterContainer.new()
+	center_box.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	center_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(center_box)
+
+	_trick_banner = _make_hud_label("", 28, Color(1.0, 0.95, 0.45))
+	_trick_banner.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_trick_banner.visible = false
+	center_box.add_child(_trick_banner)
+
+	# Bottom Right Speedometer & Jump Charge
+	var bottom := HBoxContainer.new()
+	bottom.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(bottom)
+
+	var spacer := Control.new()
+	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	bottom.add_child(spacer)
+
+	var br := VBoxContainer.new()
+	br.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	bottom.add_child(br)
+
+	_charge_bar = ProgressBar.new()
+	_charge_bar.custom_minimum_size = Vector2(140, 10)
+	_charge_bar.show_percentage = false
+	_charge_bar.visible = false
+	br.add_child(_charge_bar)
+
+	_speed_label = _make_hud_label("0 km/h", 30, Color(0.95, 0.98, 1.0))
+	_speed_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	br.add_child(_speed_label)
+
+
+func _make_hud_label(text: String, font_size: int, color: Color) -> Label:
+	var lbl := Label.new()
+	lbl.text = text
+	lbl.add_theme_font_size_override("font_size", font_size)
+	lbl.add_theme_color_override("font_color", color)
+	lbl.add_theme_color_override("font_outline_color", Color(0.02, 0.05, 0.10, 0.85))
+	lbl.add_theme_constant_override("outline_size", 5)
+	return lbl
