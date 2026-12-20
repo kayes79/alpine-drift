@@ -74,10 +74,10 @@ func _setup_race() -> void:
 
 	# --- SPAWN RIDERS ---
 	var is_2p: bool = (cfg.player_count == 2)
-	var theme: String = str(track_def.get("theme", "day_alpine"))
+	var track_theme: String = str(track_def.get("theme", "day_alpine"))
 	var p1_lat: float = -2.4 if is_2p else 0.0
 	var p1 := _spawn_rider("Spieler 1", Color(0.14, 0.80, 0.98), p1_lat, false, cfg.p1_input)
-	var snow1: GPUParticles3D = TrackBuilder.create_snowfall_particles(theme)
+	var snow1: GPUParticles3D = TrackBuilder.create_snowfall_particles(track_theme)
 	snow1.position = Vector3(0.0, 9.0, -10.0)
 	p1.add_child(snow1)
 	_human_riders.append(p1)
@@ -118,7 +118,7 @@ func _setup_race() -> void:
 		svc2.add_child(vp2)
 
 		p2 = _spawn_rider("Spieler 2", Color(1.0, 0.48, 0.14), 2.4, false, cfg.p2_input)
-		var snow2: GPUParticles3D = TrackBuilder.create_snowfall_particles(theme)
+		var snow2: GPUParticles3D = TrackBuilder.create_snowfall_particles(track_theme)
 		snow2.position = Vector3(0.0, 9.0, -10.0)
 		p2.add_child(snow2)
 		_human_riders.append(p2)

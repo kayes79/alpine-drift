@@ -2,6 +2,11 @@
 
 Alle relevanten Änderungen an **Alpine Drift** werden in dieser Datei nach [Semantic Versioning](https://semver.org/) dokumentiert.
 
+## [0.3.1] - 2026-12-20
+
+### Fixed
+- GDScript-Warnung `SHADOWED_VARIABLE_BASE_CLASS` in `race_controller.gd` (`theme` → `track_theme`) behoben.
+
 ## [0.3.0] - 2026-12-20
 
 ### Added
