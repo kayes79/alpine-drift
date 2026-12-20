@@ -2,26 +2,27 @@
 
 Ein schnelles **3D-Arcade-Snowboard-Spiel** gebaut mit **Godot 4 (`Forward+` Vulkan Renderer)** und **GDScript** – mit mehreren auswählbaren Abfahrtsstrecken, **Singleplayer** und lokalem **2-Spieler-Split-Screen** (Gamepad + WASD).
 
-## Features (v0.1.0)
+## Features (v0.4.0)
 
 - **3 auswählbare Abfahrtsstrecken:**
-  - **Alpine Pines** – Sonnige Tiefschnee-Piste mit weiten Kurven und Tannenwald (Einfach)
-  - **Glacier Ridge** – Steiler Gletscher-Kamm mit schnellen, rutschigen Eis-Zonen (Mittel)
-  - **Midnight Snowpark** – Nachtabfahrt unter Flutlicht mit großen Kickern für Sprünge & Tricks (Anspruchsvoll)
-- **Singleplayer & 2P Split-Screen:** Vertikaler (Links/Rechts) oder horizontaler (Oben/Unten) Split-Screen.
-- **Modulare Optionen (frei zu- & abschaltbar):**
-  - **Score- / Trick-System:** Spins, Grabs, Lande-Bonus & Live-Punktezähler
-  - **KI-Gegner:** 1–3 Bots mit einstellbarer Schwierigkeit (Leicht / Mittel / Schwer)
-  - **Bestzeit-Ghost:** Transparenter Geist der eigenen Rekord-Abfahrt je Strecke
+  - **Alpine Pines** – Sonnige Tiefschnee-Abfahrt mit weiten Kurven, Tannenwald & Funboxen (Einfach)
+  - **Glacier Ridge** – Steiler Gletscher-Kamm mit rutschigen Eis-Passagen, Rails & Abkürzungs-Toren (Mittel)
+  - **Midnight Snowpark** – Flutlicht-Nachtabfahrt mit 14 Kickern & 8 Rails/Funboxen für Tricks & Combos (Anspruchsvoll)
+- **Natürliches alpines Bergflanken-Terrain:** Asymmetrische Berghänge mit offener Talseite, automatischem Fels-/Schnee-Shader, Pistenstangen, Fangnetzen, Skiliften, Berghütten und dynamischem Schneefall.
+- **Artikulierter 3D-Snowboarder:** Twin-Tip-Snowboard, Bindungen, 2-Gelenk-Kniebeugung, Carving-, Tuck-, Lande-, Boardslide- und Grab-Animationen.
+- **Tricks, Grinding & Abkürzungen:** Spins, Backflips, Frontflips, Indy Grabs, Rail-/Funbox-Grinding mit Funkenflug und riskante Turbo-Boost-Tore.
+- **Singleplayer & 2P Split-Screen:** Vertikal (Links/Rechts) oder horizontal (Oben/Unten) mit Live-Strecken-Minimap, Checkpoint-Zwischenzeiten und einstellbarer Spielgeschwindigkeit (60 % – 140 %).
+- **Modulare Optionen (frei zu- & abschaltbar):** Score-/Trick-System, KI-Gegner (1–3 Bots, 3 Stufen) und Bestzeit-Ghost.
+- **Prozedurales Audio-System:** Fahrtwind, Schnee-Carving, Eis-Kratzen, Metall-Rail-Grind und Event-SFX (100 % eigenständig, MIT-lizenziert).
 - **Steuerung:** Ein Spieler per **Gamepad**, der andere per **WASD** (jederzeit im Menü frei zuweisbar oder tauschbar; zusätzlich Pfeiltasten & 2. Gamepad unterstützt).
 
 ## Steuerung
 
 | Aktion | Gamepad | Tastatur (WASD) | Tastatur (Pfeiltasten) |
 | :--- | :--- | :--- | :--- |
-| **Carven / Lenken** | Linker Stick / D-Pad | `A` / `D` | `←` / `→` |
-| **Beschleunigen / Brems-Drift** | Stick Hoch / Runter oder RT / LT | `W` / `S` | `↑` / `↓` |
-| **Ducken & Springen (gedrückt halten & loslassen)** | `A` (unten) | `Leertaste` | `Enter` / `Rechts-Shift` |
+| **Carven / Air-Spins** | Linker Stick / D-Pad | `A` / `D` | `←` / `→` |
+| **Tempo / Bremsen / Back- & Frontflips (in der Luft)** | Stick Hoch/Runter oder RT/LT | `W` / `S` | `↑` / `↓` |
+| **Ducken & Springen / Rail-Pop** | `A` (unten) | `Leertaste` | `Enter` |
 | **Air-Grab (in der Luft)** | `RB` / `B` | `Shift` oder `E` | `Strg` (rechts) |
 | **Vollbild umschalten** | – | `F11` / `Alt+Enter` | `F11` / `Alt+Enter` |
 | **Neustart / Pause-Menü** | `Start` / `Select` | `R` / `Esc` | `R` / `Esc` |

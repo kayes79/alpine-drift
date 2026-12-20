@@ -2,6 +2,14 @@
 
 Alle relevanten Änderungen an **Alpine Drift** werden in dieser Datei nach [Semantic Versioning](https://semver.org/) dokumentiert.
 
+## [0.4.0] - 2026-12-20
+
+### Added
+- **Rails & Funboxen mit Grinding-System:** 3D-Stahl-Rails und Snowpark-Funboxen auf allen Strecken (8 Stück im *Midnight Snowpark*), automatisches Einrasten beim Aufspringen, Boardslide-Pose, Funken-Partikel (`GPUParticles3D`), prozeduraler Metall-Grind-Sound, Rail-Pop und Combo-Punkte.
+- **Backflips & Frontflips:** In der Luft über `W`/`S` bzw. Stick Hoch/Runter steuerbar und direkt mit Spins & Grabs kombinierbar.
+- **Risk-Reward Abkürzungs- & Speed-Boost-Tore:** Leuchtende goldene Boost-Tore an engen Kurven-Ideallinien mit sofortigem Turbo-Boost, Turbo-Whoosh-Sound und Bonus-Punkten.
+- **Live-Strecken-Minimap (`TrackMinimap`):** Vektor-Minimap unten links im HUD für jeden Spieler (1P & 2P Split-Screen) mit Kurvenverlauf, Start/Ziel, Boost-Toren, Spielern, KI-Gegnern, Ghost und Restdistanz bis zum Ziel.
+
 ## [0.3.1] - 2026-12-20
 
 ### Fixed

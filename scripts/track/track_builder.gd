@@ -11,6 +11,7 @@ static func build_track_world(parent: Node3D, track_data: TrackData, high_graphi
 	_build_distant_mountains(parent, track_data, theme)
 	_build_obstacles_and_forest(parent, track_data, theme)
 	_build_piste_markers_and_fences(parent, track_data)
+	_build_rails_and_boost_gates(parent, track_data)
 	_build_alpine_scenery(parent, track_data, theme)
 	_build_gates_and_arches(parent, track_data)
 	if theme == "night_floodlight":
@@ -444,6 +445,114 @@ static func create_snowfall_particles(theme: String) -> GPUParticles3D:
 	flake.material = fmat
 	snow.draw_pass_1 = flake
 	return snow
+
+
+static func _build_rails_and_boost_gates(parent: Node3D, track_data: TrackData) -> void:
+	var park_root := Node3D.new()
+	park_root.name = "ParkFeatures"
+	parent.add_child(park_root)
+
+	var rail_mat := StandardMaterial3D.new()
+	rail_mat.albedo_color = Color(0.18, 0.90, 1.0)
+	rail_mat.metallic = 0.72
+	rail_mat.roughness = 0.18
+	rail_mat.emission_enabled = true
+	rail_mat.emission = Color(0.12, 0.78, 1.0)
+	rail_mat.emission_energy_multiplier = 0.65
+
+	var box_top_mat := StandardMaterial3D.new()
+	box_top_mat.albedo_color = Color(0.95, 0.48, 0.14)
+	box_top_mat.roughness = 0.25
+	box_top_mat.metallic = 0.25
+	box_top_mat.emission_enabled = true
+	box_top_mat.emission = Color(0.95, 0.42, 0.10)
+	box_top_mat.emission_energy_multiplier = 0.35
+
+	var support_mat := StandardMaterial3D.new()
+	support_mat.albedo_color = Color(0.16, 0.19, 0.25)
+	support_mat.metallic = 0.5
+	support_mat.roughness = 0.55
+
+	# 1. Grind Rails & Snowpark Funboxes following exact slope elevation
+	for r: Dictionary in track_data.rails:
+		var s0: float = float(r["s_start"])
+		var r_len: float = float(r["length"])
+		var s1: float = s0 + r_len
+		var lat: float = float(r["lat_center"])
+		var h: float = float(r["height"])
+		var is_box: bool = str(r["kind"]) == "box"
+
+		var p0: Vector3 = track_data.get_surface_height_and_meta(s0, lat)["pos"] + Vector3(0.0, h, 0.0)
+		var p1: Vector3 = track_data.get_surface_height_and_meta(s1, lat)["pos"] + Vector3(0.0, h, 0.0)
+		var mid: Vector3 = (p0 + p1) * 0.5
+		var span: float = p0.distance_to(p1)
+		var dir: Vector3 = (p1 - p0).normalized()
+
+		var deck := MeshInstance3D.new()
+		var deck_mesh := BoxMesh.new()
+		if is_box:
+			deck_mesh.size = Vector3(float(r["half_width"]) * 2.0, 0.28, span)
+			deck.material_override = box_top_mat
+		else:
+			deck_mesh.size = Vector3(0.28, 0.18, span)
+			deck.material_override = rail_mat
+		deck.mesh = deck_mesh
+		deck.position = mid
+		if dir.length_squared() > 0.001:
+			deck.basis = Basis.looking_at(dir, Vector3.UP)
+		park_root.add_child(deck)
+
+		# Support posts anchored cleanly into snow
+		var post_mesh := BoxMesh.new()
+		post_mesh.size = Vector3(float(r["half_width"]) * 1.5 if is_box else 0.22, h + 0.6, 0.35)
+		for frac: float in [0.12, 0.5, 0.88]:
+			var ps: float = lerpf(s0, s1, frac)
+			var base_p: Vector3 = track_data.get_surface_height_and_meta(ps, lat)["pos"]
+			var post := MeshInstance3D.new()
+			post.mesh = post_mesh
+			post.material_override = support_mat
+			post.position = base_p + Vector3(0.0, (h - 0.15) * 0.5, 0.0)
+			park_root.add_child(post)
+
+	# 2. Glowing Risk-Reward Shortcut Boost Gates
+	var boost_mat := StandardMaterial3D.new()
+	boost_mat.albedo_color = Color(1.0, 0.86, 0.18)
+	boost_mat.emission_enabled = true
+	boost_mat.emission = Color(1.0, 0.78, 0.12)
+	boost_mat.emission_energy_multiplier = 2.0
+
+	var gate_pillar := CylinderMesh.new()
+	gate_pillar.top_radius = 0.18
+	gate_pillar.bottom_radius = 0.22
+	gate_pillar.height = 4.6
+
+	var gate_bar := BoxMesh.new()
+	gate_bar.size = Vector3(6.8, 0.55, 0.45)
+
+	for bg: Dictionary in track_data.boost_gates:
+		var gs: float = float(bg["s"])
+		var glat: float = float(bg["lateral"])
+		var ghw: float = float(bg["half_width"])
+		var g_fwd: Vector3 = bg["forward"]
+		var fwd_flat := Vector3(g_fwd.x, 0.0, g_fwd.z).normalized()
+		var pl: Vector3 = track_data.get_surface_height_and_meta(gs, glat - ghw)["pos"]
+		var pr: Vector3 = track_data.get_surface_height_and_meta(gs, glat + ghw)["pos"]
+		var pmid: Vector3 = (pl + pr) * 0.5
+
+		for side_p: Vector3 in [pl, pr]:
+			var pillar := MeshInstance3D.new()
+			pillar.mesh = gate_pillar
+			pillar.material_override = boost_mat
+			pillar.position = side_p + Vector3(0.0, 2.2, 0.0)
+			park_root.add_child(pillar)
+
+		var bar := MeshInstance3D.new()
+		bar.mesh = gate_bar
+		bar.material_override = boost_mat
+		bar.position = pmid + Vector3(0.0, 4.4, 0.0)
+		if fwd_flat.length_squared() > 0.001:
+			bar.basis = Basis.looking_at(fwd_flat, Vector3.UP)
+		park_root.add_child(bar)
 
 
 static func _build_alpine_scenery(parent: Node3D, track_data: TrackData, theme: String) -> void:

@@ -5,6 +5,7 @@ const MIX_RATE: int = 22050
 var _wind_player: AudioStreamPlayer = null
 var _snow_player: AudioStreamPlayer = null
 var _ice_player: AudioStreamPlayer = null
+var _grind_player: AudioStreamPlayer = null
 var _sfx_pool: Array[AudioStreamPlayer] = []
 var _sfx_cursor: int = 0
 
@@ -16,11 +17,13 @@ var _sfx_trick_good: AudioStreamWAV = null
 var _sfx_trick_bad: AudioStreamWAV = null
 var _sfx_checkpoint: AudioStreamWAV = null
 var _sfx_checkpoint_fast: AudioStreamWAV = null
+var _sfx_boost: AudioStreamWAV = null
 var _sfx_finish: AudioStreamWAV = null
 
 var _smooth_wind: float = 0.0
 var _smooth_snow: float = 0.0
 var _smooth_ice: float = 0.0
+var _smooth_grind: float = 0.0
 
 
 func _ready() -> void:
@@ -45,14 +48,16 @@ func update_riding_ambience(
 	carve_intensity: float,
 	is_grounded: bool,
 	on_ice: bool,
-	active: bool
+	active: bool,
+	is_grinding: bool = false
 ) -> void:
 	var speed_norm: float = clampf(speed_kmh / 135.0, 0.0, 1.25)
 	var target_wind: float = speed_norm * 0.42 if active else 0.0
 	var target_snow: float = 0.0
 	var target_ice: float = 0.0
+	var target_grind: float = 0.44 if (active and is_grinding and speed_kmh > 5.0) else 0.0
 
-	if active and is_grounded and speed_kmh > 8.0:
+	if active and is_grounded and not is_grinding and speed_kmh > 8.0:
 		var edge_drive: float = clampf(0.18 + carve_intensity * 0.85, 0.0, 1.1) * clampf(speed_kmh / 95.0, 0.0, 1.1)
 		if on_ice:
 			target_ice = edge_drive * 0.36
@@ -64,17 +69,20 @@ func update_riding_ambience(
 	_smooth_wind = lerpf(_smooth_wind, target_wind, rate)
 	_smooth_snow = lerpf(_smooth_snow, target_snow, rate)
 	_smooth_ice = lerpf(_smooth_ice, target_ice, rate)
+	_smooth_grind = lerpf(_smooth_grind, target_grind, minf(1.0, delta * 16.0))
 
 	_apply_loop_player(_wind_player, _smooth_wind, lerpf(0.76, 1.48, clampf(speed_norm, 0.0, 1.0)))
 	_apply_loop_player(_snow_player, _smooth_snow, lerpf(0.85, 1.28, clampf(carve_intensity, 0.0, 1.0)))
 	_apply_loop_player(_ice_player, _smooth_ice, lerpf(0.95, 1.38, clampf(speed_norm, 0.0, 1.0)))
+	_apply_loop_player(_grind_player, _smooth_grind, lerpf(0.92, 1.32, clampf(speed_norm, 0.0, 1.0)))
 
 
 func stop_riding_ambience() -> void:
 	_smooth_wind = 0.0
 	_smooth_snow = 0.0
 	_smooth_ice = 0.0
-	for p: AudioStreamPlayer in [_wind_player, _snow_player, _ice_player]:
+	_smooth_grind = 0.0
+	for p: AudioStreamPlayer in [_wind_player, _snow_player, _ice_player, _grind_player]:
 		if p != null and p.playing:
 			p.stop()
 
@@ -101,6 +109,10 @@ func play_trick(clean: bool) -> void:
 
 func play_checkpoint(faster: bool) -> void:
 	_play_sfx(_sfx_checkpoint_fast if faster else _sfx_checkpoint, -5.5, 1.0)
+
+
+func play_boost() -> void:
+	_play_sfx(_sfx_boost, -4.0, 1.0)
 
 
 func play_finish() -> void:
@@ -147,6 +159,11 @@ func _build_players() -> void:
 	_ice_player.stream = _make_filtered_noise_loop(1.5, 0.62, 0.30, 303)
 	add_child(_ice_player)
 
+	_grind_player = AudioStreamPlayer.new()
+	_grind_player.name = "RailGrindLoop"
+	_grind_player.stream = _make_metallic_grind_loop(1.4, 404)
+	add_child(_grind_player)
+
 	for i: int in range(6):
 		var sp := AudioStreamPlayer.new()
 		sp.name = "SfxPlayer_%d" % i
@@ -163,7 +180,29 @@ func _build_streams() -> void:
 	_sfx_trick_bad = _make_sweep(210.0, 95.0, 0.24, 0.42)
 	_sfx_checkpoint = _make_tone_chord([587.33, 739.99], 0.20, 0.40)
 	_sfx_checkpoint_fast = _make_arpeggio([659.25, 987.77], 0.24, 0.45)
+	_sfx_boost = _make_sweep(260.0, 920.0, 0.36, 0.46)
 	_sfx_finish = _make_arpeggio([523.25, 659.25, 783.99, 1046.5], 0.58, 0.52)
+
+
+func _make_metallic_grind_loop(duration: float, seed_val: int) -> AudioStreamWAV:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed_val
+	var count: int = int(duration * float(MIX_RATE))
+	var samples := PackedFloat32Array()
+	samples.resize(count)
+	var lp: float = 0.0
+	for i: int in range(count):
+		var t: float = float(i) / float(MIX_RATE)
+		var white: float = rng.randf_range(-1.0, 1.0)
+		lp += 0.32 * (white - lp)
+		var rasp: float = white - lp
+		var ring: float = (sin(TAU * 410.0 * t) * 0.22 + sin(TAU * 795.0 * t) * 0.16) * (0.65 + 0.35 * sin(TAU * 9.0 * t))
+		samples[i] = rasp * 0.65 + ring
+	var fade_n: int = maxi(int(float(count) * 0.10), 1)
+	for i: int in range(fade_n):
+		var u: float = float(i) / float(fade_n)
+		samples[i] = lerpf(samples[count - fade_n + i], samples[i], u)
+	return _pack_wav(samples, 0.72, true)
 
 
 func _make_filtered_noise_loop(duration: float, lp_high: float, lp_low: float, seed_val: int) -> AudioStreamWAV:

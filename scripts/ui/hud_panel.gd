@@ -11,19 +11,28 @@ var _time_label: Label = null
 var _progress_label: Label = null
 var _score_label: Label = null
 var _speed_label: Label = null
+var _dist_label: Label = null
 var _charge_bar: ProgressBar = null
+var _minimap: TrackMinimap = null
 var _trick_banner: Label = null
 var _trick_flash_timer: float = 0.0
 var _split_banner: Label = null
 var _split_flash_timer: float = 0.0
 
 
-func setup(rider: Snowboarder, score_enabled: bool, show_rank: bool) -> void:
+func setup(
+	rider: Snowboarder,
+	score_enabled: bool,
+	show_rank: bool,
+	track_data: TrackData = null,
+	all_riders: Array[Snowboarder] = [],
+	ghost_rider: GhostRider = null
+) -> void:
 	_rider = rider
 	_score_enabled = score_enabled
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	_build_hud(show_rank)
+	_build_hud(show_rank, track_data, all_riders, ghost_rider)
 	_rider.trick_landed.connect(_on_trick_landed)
 	_rider.checkpoint_reached.connect(_on_checkpoint_reached)
 
@@ -36,10 +45,18 @@ func update_hud(delta: float, rank: int, total_riders: int) -> void:
 	_time_label.text = GameState.format_time(_rider.run_timer)
 	_progress_label.text = "%d%%" % int(round(_rider.progress * 100.0))
 	_speed_label.text = "%d km/h" % int(round(_rider.get_speed_kmh()))
+	if _dist_label != null and _rider.track_data != null:
+		var rem_m: int = maxi(0, int(round(_rider.track_data.total_length - _rider.current_s)))
+		_dist_label.text = "%d m bis Ziel" % rem_m
+	if _minimap != null:
+		_minimap.refresh()
 	_charge_bar.value = _rider.crouch_charge * 100.0
 	_charge_bar.visible = _rider.crouch_charge > 0.03
 
 	match _rider.surface_type:
+		"RAIL":
+			_surface_label.text = "RAIL GRIND!"
+			_surface_label.add_theme_color_override("font_color", Color(1.0, 0.85, 0.22))
 		"ICE":
 			_surface_label.text = "EIS – WENIG GRIP"
 			_surface_label.add_theme_color_override("font_color", Color(0.45, 0.88, 1.0))
@@ -63,7 +80,7 @@ func update_hud(delta: float, rank: int, total_riders: int) -> void:
 	else:
 		_split_banner.visible = false
 
-	if not _rider.is_grounded and not _rider.active_trick_text.is_empty():
+	if (not _rider.is_grounded or _rider.is_grinding) and not _rider.active_trick_text.is_empty():
 		_trick_banner.text = _rider.active_trick_text
 		_trick_banner.modulate = Color(1.0, 0.92, 0.45, 1.0)
 		_trick_banner.visible = true
@@ -94,7 +111,12 @@ func _on_checkpoint_reached(cp_index: int, split_time: float, delta_time: float,
 	_split_flash_timer = 2.2
 
 
-func _build_hud(show_rank: bool) -> void:
+func _build_hud(
+	show_rank: bool,
+	track_data: TrackData,
+	all_riders: Array[Snowboarder],
+	ghost_rider: GhostRider
+) -> void:
 	var margin := MarginContainer.new()
 	margin.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -166,10 +188,25 @@ func _build_hud(show_rank: bool) -> void:
 	_trick_banner.visible = false
 	center_stack.add_child(_trick_banner)
 
-	# Bottom Right Speedometer & Jump Charge
+	# Bottom Left Minimap + Bottom Right Speedometer & Jump Charge
 	var bottom := HBoxContainer.new()
 	bottom.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	bottom.alignment = BoxContainer.ALIGNMENT_END
 	root.add_child(bottom)
+
+	if track_data != null:
+		var bl := VBoxContainer.new()
+		bl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		bl.alignment = BoxContainer.ALIGNMENT_END
+		bottom.add_child(bl)
+
+		_minimap = TrackMinimap.new()
+		bl.add_child(_minimap)
+		_minimap.setup(track_data, _rider, all_riders, ghost_rider)
+
+		_dist_label = _make_hud_label("0 m bis Ziel", 13, Color(0.84, 0.92, 1.0))
+		_dist_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		bl.add_child(_dist_label)
 
 	var spacer := Control.new()
 	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -178,6 +215,7 @@ func _build_hud(show_rank: bool) -> void:
 
 	var br := VBoxContainer.new()
 	br.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	br.alignment = BoxContainer.ALIGNMENT_END
 	bottom.add_child(br)
 
 	_charge_bar = ProgressBar.new()

@@ -165,13 +165,13 @@ func _setup_race() -> void:
 	var show_rank: bool = _all_riders.size() > 1
 	var hud1 := HudPanel.new()
 	cell1.add_child(hud1)
-	hud1.setup(p1, cfg.enable_score_attack, show_rank)
+	hud1.setup(p1, cfg.enable_score_attack, show_rank, _track_data, _all_riders, _ghost_rider)
 	_huds.append(hud1)
 
 	if is_2p and p2 != null and cell2 != null:
 		var hud2 := HudPanel.new()
 		cell2.add_child(hud2)
-		hud2.setup(p2, cfg.enable_score_attack, show_rank)
+		hud2.setup(p2, cfg.enable_score_attack, show_rank, _track_data, _all_riders, _ghost_rider)
 		_huds.append(hud2)
 
 	# --- OVERLAYS (Countdown, Pause, Finish) ---
@@ -237,19 +237,22 @@ func _process(delta: float) -> void:
 			tw.tween_property(_countdown_label, "modulate:a", 0.0, 0.75)
 			tw.tween_callback(func() -> void: _countdown_label.visible = false)
 
-	# Update dynamic wind / snow / ice carving audio from active human riders
+	# Update dynamic wind / snow / ice / rail-grind audio from active human riders
 	var max_kmh: float = 0.0
 	var max_carve: float = 0.0
 	var any_grounded: bool = false
 	var any_ice: bool = false
+	var any_grinding: bool = false
 	for hr: Snowboarder in _human_riders:
 		max_kmh = maxf(max_kmh, hr.get_speed_kmh())
+		if hr.is_grinding:
+			any_grinding = true
 		if hr.is_grounded:
 			any_grounded = true
 			max_carve = maxf(max_carve, hr.get_carve_intensity())
 			if hr.surface_type == "ICE":
 				any_ice = true
-	SoundManager.update_riding_ambience(delta, max_kmh, max_carve, any_grounded, any_ice, _race_active and not _results_shown)
+	SoundManager.update_riding_ambience(delta, max_kmh, max_carve, any_grounded, any_ice, _race_active and not _results_shown, any_grinding)
 
 	# Compute live rankings
 	var sorted_riders: Array[Snowboarder] = _all_riders.duplicate()

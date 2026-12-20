@@ -21,6 +21,8 @@ var mountain_side_slopes: PackedFloat32Array = PackedFloat32Array()
 
 var ice_zones: Array[Dictionary] = []
 var kickers: Array[Dictionary] = []
+var rails: Array[Dictionary] = []
+var boost_gates: Array[Dictionary] = []
 var checkpoints: Array[Dictionary] = []
 var obstacles: Array[Dictionary] = []
 
@@ -191,6 +193,55 @@ func _build_features() -> void:
 			"lat_center": k_lat,
 			"half_width": k_hw,
 			"height": k_height,
+		})
+
+	# 3b. Grind Rails & Snowpark Funboxes
+	var rail_count: int = int(track_def.get("rail_count", 3))
+	for i: int in range(rail_count):
+		var s_start: float = 135.0 + (total_length - 270.0) * (float(i) + 0.35) / maxf(float(rail_count), 1.0)
+		s_start += rng.randf_range(-18.0, 18.0)
+		var r_len: float = rng.randf_range(15.0, 24.0)
+		var frame: Dictionary = sample_centerline(s_start + r_len * 0.5)
+		var hw: float = float(frame["half_width"])
+		var r_lat: float = rng.randf_range(-(hw * 0.58), hw * 0.58)
+
+		# Avoid overlapping kickers directly
+		var blocked_rail: bool = false
+		for k: Dictionary in kickers:
+			if s_start + r_len > float(k["s_start"]) - 14.0 and s_start < float(k["s_start"]) + float(k["length"]) + 20.0:
+				if absf(r_lat - float(k["lat_center"])) < float(k["half_width"]) + 4.5:
+					blocked_rail = true
+					break
+		if blocked_rail:
+			continue
+
+		var is_box: bool = (str(track_def.get("id", "")) == "alpine_pines") or (i % 2 == 0)
+		rails.append({
+			"s_start": s_start,
+			"length": r_len,
+			"lat_center": r_lat,
+			"half_width": 1.15 if is_box else 0.55,
+			"height": 0.85 if is_box else 1.10,
+			"kind": "box" if is_box else "rail",
+		})
+
+	# 3c. Risk-Reward Shortcut Boost Gates (placed on tight inside/edge lines!)
+	var shortcut_count: int = int(track_def.get("shortcut_count", 3))
+	for i: int in range(shortcut_count):
+		var sc_s: float = 170.0 + (total_length - 320.0) * (float(i) + 0.5) / maxf(float(shortcut_count), 1.0)
+		var frame: Dictionary = sample_centerline(sc_s)
+		var hw: float = float(frame["half_width"])
+		var side: float = -1.0 if (i % 2 == 0) else 1.0
+		var sc_lat: float = side * (hw * 0.78)
+		var surf: Dictionary = sample_surface(sc_s, sc_lat)
+		boost_gates.append({
+			"id": i,
+			"s": sc_s,
+			"lateral": sc_lat,
+			"pos": surf["pos"],
+			"forward": frame["forward"],
+			"right": frame["right"],
+			"half_width": 3.4,
 		})
 
 	# 4. Keep the groomed piste 100% free of trees & boulders; place natural obstacles only off-piste

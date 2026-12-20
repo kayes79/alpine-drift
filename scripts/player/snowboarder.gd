@@ -50,13 +50,19 @@ var next_checkpoint_idx: int = 0
 var checkpoint_splits: Array = []
 var reference_splits: Array = []
 
-# Trick & score state
+# Trick, grind & score state
 var total_score: int = 0
 var combo_multiplier: int = 1
 var air_spin_deg: float = 0.0
+var air_flip_deg: float = 0.0
 var grab_time: float = 0.0
 var active_trick_text: String = ""
 var last_surface_y: float = 0.0
+var is_grinding: bool = false
+var _active_rail: Dictionary = {}
+var _grind_time: float = 0.0
+var _rail_cooldown: float = 0.0
+var _triggered_boost_gates: Dictionary = {}
 
 # Ghost recording
 var ghost_samples: Array = []
@@ -67,6 +73,7 @@ var _visual_root: Node3D = null
 var _rider_rig: RiderRig = null
 var _spray_particles: GPUParticles3D = null
 var _burst_particles: GPUParticles3D = null
+var _spark_particles: GPUParticles3D = null
 var _trail_mesh_inst: MeshInstance3D = null
 var _trail_mesh: ImmediateMesh = null
 var _trail_points: Array[Dictionary] = []
@@ -126,8 +133,14 @@ func reset_to_start(start_lat: float) -> void:
 	total_score = 0
 	combo_multiplier = 1
 	air_spin_deg = 0.0
+	air_flip_deg = 0.0
 	grab_time = 0.0
 	active_trick_text = ""
+	is_grinding = false
+	_active_rail = {}
+	_grind_time = 0.0
+	_rail_cooldown = 0.0
+	_triggered_boost_gates.clear()
 	ghost_samples.clear()
 	_ghost_record_accum = 0.0
 	_trail_points.clear()
@@ -164,6 +177,7 @@ func _physics_process(delta: float) -> void:
 	hit_cooldown = maxf(0.0, hit_cooldown - delta)
 	boost_timer = maxf(0.0, boost_timer - delta)
 	wobble_timer = maxf(0.0, wobble_timer - delta)
+	_rail_cooldown = maxf(0.0, _rail_cooldown - delta)
 	landing_squash = move_toward(landing_squash, 0.0, delta * 3.6)
 
 	var inp: Dictionary
@@ -205,13 +219,19 @@ func _physics_process(delta: float) -> void:
 	var half_w: float = float(surf["half_width"])
 	var on_kicker_lip: bool = bool(surf["kicker_lip"])
 
-	if is_grounded:
+	if is_grinding:
+		_step_grinding(delta, steer, jump_held)
+	elif is_grounded:
 		_step_grounded(delta, steer, throttle, jump_held, surf, ground_y, half_w, on_kicker_lip)
 	else:
-		_step_airborne(delta, steer, grab_held, ground_y)
+		_step_airborne(delta, steer, throttle, grab_held, ground_y)
+
+	if not is_grinding:
+		_try_engage_rail()
 
 	_check_obstacle_collisions()
 	_check_checkpoints()
+	_check_boost_gates()
 
 	# Natural off-piste boundary: deep snow slows you down, straying too far over valley returns you gently to piste edge
 	var max_lat: float = half_w * 2.05
@@ -344,6 +364,7 @@ func _step_grounded(
 		is_grounded = false
 		air_time = 0.0
 		air_spin_deg = 0.0
+		air_flip_deg = 0.0
 		grab_time = 0.0
 		active_trick_text = ""
 		velocity.y = maxf(velocity.y, 0.0) + launch_vy
@@ -356,6 +377,7 @@ func _step_grounded(
 			is_grounded = false
 			air_time = 0.0
 			air_spin_deg = 0.0
+			air_flip_deg = 0.0
 			grab_time = 0.0
 		else:
 			global_position.y = next_y
@@ -366,7 +388,7 @@ func _step_grounded(
 	carve_roll = lerpf(carve_roll, target_roll, minf(1.0, delta * 9.5))
 
 
-func _step_airborne(delta: float, steer: float, grab_held: bool, _ground_y: float) -> void:
+func _step_airborne(delta: float, steer: float, throttle: float, grab_held: bool, _ground_y: float) -> void:
 	air_time += delta
 	crouch_charge = lerpf(crouch_charge, 1.0 if grab_held else 0.0, delta * 10.0)
 
@@ -374,10 +396,15 @@ func _step_airborne(delta: float, steer: float, grab_held: bool, _ground_y: floa
 		var spin_rate: float = 340.0 if grab_held else 390.0
 		air_spin_deg += steer * spin_rate * delta
 
+	# Frontflip (Forward/W) & Backflip (Back/S) while airborne
+	if absf(throttle) > 0.28 and air_time > 0.08:
+		var flip_rate: float = 335.0 if grab_held else 365.0
+		air_flip_deg += throttle * flip_rate * delta
+
 	if grab_held and air_time > 0.12:
 		grab_time += delta
 
-	if score_enabled and air_time > 0.2:
+	if score_enabled and air_time > 0.18:
 		active_trick_text = _build_trick_label()
 
 	velocity.y -= GRAVITY * delta
@@ -391,6 +418,87 @@ func _step_airborne(delta: float, steer: float, grab_held: bool, _ground_y: floa
 		_handle_landing(next_surf)
 	else:
 		carve_roll = lerpf(carve_roll, -steer * 0.35, delta * 5.0)
+
+
+func _try_engage_rail() -> void:
+	if _rail_cooldown > 0.0 or has_finished or velocity.y > 4.5:
+		return
+	for r: Dictionary in track_data.rails:
+		var s0: float = float(r["s_start"])
+		var s1: float = s0 + float(r["length"])
+		if current_s < s0 - 0.8 or current_s > s1 - 1.2:
+			continue
+		var r_lat: float = float(r["lat_center"])
+		var r_hw: float = float(r["half_width"])
+		if absf(current_lateral - r_lat) > r_hw + 0.80:
+			continue
+		var rail_surf: Dictionary = track_data.get_surface_height_and_meta(current_s, r_lat)
+		var rpos: Vector3 = rail_surf["pos"]
+		var deck_y: float = float(rail_surf["y"]) + float(r["height"]) + 0.10
+		if global_position.y >= deck_y - 0.95 and global_position.y <= deck_y + 1.15:
+			is_grinding = true
+			is_grounded = true
+			_active_rail = r
+			_grind_time = 0.0
+			air_spin_deg = 0.0
+			air_flip_deg = 0.0
+			grab_time = 0.0
+			global_position = Vector3(rpos.x, deck_y, rpos.z)
+			if not is_ai:
+				SoundManager.play_land(0.35)
+			return
+
+
+func _step_grinding(delta: float, steer: float, jump_held: bool) -> void:
+	_grind_time += delta
+	var s0: float = float(_active_rail["s_start"])
+	var s1: float = s0 + float(_active_rail["length"])
+	var r_lat: float = float(_active_rail["lat_center"])
+	var is_box: bool = str(_active_rail["kind"]) == "box"
+
+	var speed: float = maxf(velocity.length(), 19.0 * speed_scale)
+	speed = minf(speed + 3.2 * speed_scale * delta, 44.0 * speed_scale)
+
+	var next_s: float = current_s + speed * delta
+	var surf: Dictionary = track_data.sample_surface(next_s, r_lat)
+	var spos: Vector3 = surf["pos"]
+	var deck_y: float = float(surf["y"]) + float(_active_rail["height"]) + 0.10
+	var s_fwd: Vector3 = surf["forward"]
+	heading_yaw = atan2(-s_fwd.x, -s_fwd.z)
+	surface_normal = surf["normal"]
+	velocity = s_fwd * speed
+	global_position = Vector3(spos.x, deck_y, spos.z)
+	current_s = next_s
+	current_lateral = r_lat
+	surface_type = "RAIL"
+	carve_roll = lerpf(carve_roll, -steer * 0.25, delta * 10.0)
+
+	var label: String = "50-50 BOX GRIND" if is_box else "BOARDSLIDE"
+	var live_pts: int = int(_grind_time * 320.0) * combo_multiplier
+	if score_enabled:
+		active_trick_text = "%s!  +%d" % [label, live_pts]
+
+	var jump_pressed: bool = jump_held and not prev_jump_held
+	if jump_pressed or next_s >= s1:
+		is_grinding = false
+		_rail_cooldown = 0.45
+		is_grounded = false
+		air_time = 0.0
+		air_spin_deg = 0.0
+		air_flip_deg = 0.0
+		grab_time = 0.0
+		active_trick_text = ""
+		velocity.y = maxf(velocity.y, 0.0) + (10.8 if jump_pressed else 4.2)
+		boost_timer = maxf(boost_timer, 0.75)
+		if score_enabled and _grind_time > 0.15:
+			total_score += live_pts
+			combo_multiplier = mini(combo_multiplier + 1, 5)
+			trick_landed.emit(label + "!", live_pts, true)
+		if not is_ai:
+			SoundManager.play_jump()
+			if _grind_time > 0.25:
+				SoundManager.play_trick(true)
+		_active_rail = {}
 
 
 func _handle_landing(surf: Dictionary) -> void:
@@ -407,20 +515,27 @@ func _handle_landing(surf: Dictionary) -> void:
 			SoundManager.play_land(impact_strength)
 
 	var spin_abs: float = absf(air_spin_deg)
-	var did_trick: bool = (spin_abs >= 140.0 or grab_time >= 0.22) and air_time >= 0.32
+	var flip_abs: float = absf(air_flip_deg)
+	var did_trick: bool = (spin_abs >= 140.0 or flip_abs >= 260.0 or grab_time >= 0.22) and air_time >= 0.30
 
 	var mod_angle: float = fposmod(spin_abs, 180.0)
 	var align_error: float = minf(mod_angle, 180.0 - mod_angle)
-	var clean: bool = align_error < 48.0 or spin_abs < 65.0
+	var spin_clean: bool = align_error < 48.0 or spin_abs < 65.0
+
+	var flip_mod: float = fposmod(flip_abs, 360.0)
+	var flip_err: float = minf(flip_mod, 360.0 - flip_mod)
+	var flip_clean: bool = flip_err < 58.0 or flip_abs < 60.0
+	var clean: bool = spin_clean and flip_clean
 
 	if did_trick:
 		var label: String = _build_trick_label()
 		if clean:
-			boost_timer = 1.15
-			velocity *= 1.09
+			boost_timer = 1.25
+			velocity *= 1.10
 			if score_enabled:
 				var spin_steps: int = int(round(spin_abs / 180.0))
-				var pts: int = (spin_steps * 250 + int(grab_time * 420.0) + int(air_time * 160.0)) * combo_multiplier
+				var flip_steps: int = int(round(flip_abs / 360.0))
+				var pts: int = (spin_steps * 250 + flip_steps * 480 + int(grab_time * 420.0) + int(air_time * 160.0)) * combo_multiplier
 				total_score += pts
 				combo_multiplier = mini(combo_multiplier + 1, 5)
 				trick_landed.emit(label + "!", pts, true)
@@ -442,12 +557,17 @@ func _handle_landing(surf: Dictionary) -> void:
 			trick_landed.emit("Big Air", air_pts, true)
 
 	air_spin_deg = 0.0
+	air_flip_deg = 0.0
 	grab_time = 0.0
 	active_trick_text = ""
 
 
 func _build_trick_label() -> String:
 	var parts: Array[String] = []
+	var flips: int = int(round(absf(air_flip_deg) / 360.0))
+	if flips >= 1:
+		var flip_name: String = "Frontflip" if air_flip_deg > 0.0 else "Backflip"
+		parts.append("%s" % flip_name if flips == 1 else "%dx %s" % [flips, flip_name])
 	var spins: int = int(round(absf(air_spin_deg) / 180.0)) * 180
 	if spins >= 180:
 		parts.append("%d° Spin" % spins)
@@ -456,6 +576,26 @@ func _build_trick_label() -> String:
 	if parts.is_empty():
 		return "Air Time"
 	return " + ".join(parts)
+
+
+func _check_boost_gates() -> void:
+	for bg: Dictionary in track_data.boost_gates:
+		var gid: int = int(bg["id"])
+		if _triggered_boost_gates.has(gid):
+			continue
+		if absf(current_s - float(bg["s"])) < 4.0 and absf(current_lateral - float(bg["lateral"])) < float(bg["half_width"]) + 0.9:
+			_triggered_boost_gates[gid] = true
+			boost_timer = maxf(boost_timer, 1.65)
+			velocity *= 1.14
+			if score_enabled:
+				var pts: int = 300 * combo_multiplier
+				total_score += pts
+				trick_landed.emit("ABKÜRZUNG! TURBO BOOST!", pts, true)
+			elif not is_ai:
+				trick_landed.emit("ABKÜRZUNG! TURBO BOOST!", 0, true)
+			if not is_ai:
+				SoundManager.play_boost()
+			break
 
 
 func _check_checkpoints() -> void:
@@ -526,11 +666,12 @@ func _update_visual_transform(delta: float, grab_held: bool) -> void:
 	up_axis = right_axis.cross(fwd_axis).normalized()
 
 	var aligned_basis := Basis(right_axis, up_axis, -fwd_axis)
-	var spin_rad: float = deg_to_rad(-air_spin_deg) if not is_grounded else 0.0
+	var spin_rad: float = deg_to_rad(-air_spin_deg) if not is_grounded else (deg_to_rad(58.0) if is_grinding else 0.0)
+	var flip_rad: float = deg_to_rad(-air_flip_deg) if not is_grounded else 0.0
 	var wobble_roll: float = sin(Time.get_ticks_msec() * 0.04) * 0.30 * wobble_timer if wobble_timer > 0.0 else 0.0
 	var grab_pitch: float = 0.22 if (not is_grounded and grab_held) else 0.0
 
-	_visual_root.basis = aligned_basis * Basis.from_euler(Vector3(grab_pitch, spin_rad, carve_roll + wobble_roll))
+	_visual_root.basis = aligned_basis * Basis.from_euler(Vector3(flip_rad + grab_pitch, spin_rad, carve_roll + wobble_roll))
 
 	if _rider_rig != null:
 		var tuck: float = maxf(0.0, _last_throttle) if is_grounded else 0.0
@@ -547,11 +688,12 @@ func _update_visual_transform(delta: float, grab_held: bool) -> void:
 
 
 func _update_particles(steer: float, throttle: float) -> void:
-	if _spray_particles == null:
-		return
-	var speed: float = velocity.length()
-	var carve_intensity: float = absf(steer) + (0.85 if throttle < -0.25 else 0.0)
-	_spray_particles.emitting = is_grounded and speed > 8.5 and carve_intensity > 0.22
+	if _spray_particles != null:
+		var speed: float = velocity.length()
+		var carve_intensity: float = absf(steer) + (0.85 if throttle < -0.25 else 0.0)
+		_spray_particles.emitting = is_grounded and not is_grinding and speed > 8.5 and carve_intensity > 0.22
+	if _spark_particles != null:
+		_spark_particles.emitting = is_grinding
 
 
 func _update_carve_trail(delta: float) -> void:
@@ -560,7 +702,7 @@ func _update_carve_trail(delta: float) -> void:
 	_trail_sample_accum += delta
 	if _trail_sample_accum >= 0.045:
 		_trail_sample_accum = 0.0
-		if is_grounded and velocity.length() > 3.0:
+		if is_grounded and not is_grinding and velocity.length() > 3.0:
 			var board_fwd := Vector3(-sin(heading_yaw), 0.0, -cos(heading_yaw)).normalized()
 			var rgt: Vector3 = board_fwd.cross(surface_normal).normalized()
 			_trail_points.append({
@@ -673,6 +815,35 @@ func _build_snow_spray() -> void:
 	_burst_particles.process_material = bmat
 	_burst_particles.draw_pass_1 = flake
 	_visual_root.add_child(_burst_particles)
+
+	# Glowing metallic sparks when grinding rails/boxes
+	_spark_particles = GPUParticles3D.new()
+	_spark_particles.name = "GrindSparks"
+	_spark_particles.amount = 36
+	_spark_particles.lifetime = 0.32
+	_spark_particles.emitting = false
+	_spark_particles.position = Vector3(0.0, 0.06, 0.25)
+
+	var smat := ParticleProcessMaterial.new()
+	smat.direction = Vector3(0.0, 0.45, 1.0)
+	smat.spread = 42.0
+	smat.initial_velocity_min = 4.0
+	smat.initial_velocity_max = 9.0
+	smat.gravity = Vector3(0.0, -14.0, 0.0)
+	smat.scale_min = 0.04
+	smat.scale_max = 0.09
+	_spark_particles.process_material = smat
+
+	var spark_mesh := BoxMesh.new()
+	spark_mesh.size = Vector3(0.35, 0.35, 0.9)
+	var spark_mat := StandardMaterial3D.new()
+	spark_mat.albedo_color = Color(1.0, 0.85, 0.25)
+	spark_mat.emission_enabled = true
+	spark_mat.emission = Color(1.0, 0.72, 0.14)
+	spark_mat.emission_energy_multiplier = 3.2
+	spark_mesh.material = spark_mat
+	_spark_particles.draw_pass_1 = spark_mesh
+	_visual_root.add_child(_spark_particles)
 
 
 func _build_carve_trail() -> void:

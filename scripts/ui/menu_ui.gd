@@ -354,7 +354,7 @@ func _build_ui() -> void:
 
 	var controls_hint := Label.new()
 	controls_hint.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	controls_hint.text = "Gamepad: Stick = Carven | RT/LT = Tempo/Bremsen | A = Ducken/Sprung | RB/B = Grab\nWASD: A/D = Carven | W/S = Tempo/Bremsen | Space = Ducken/Sprung | Shift/E = Grab  |  F11 = Vollbild  |  R = Neustart  |  Esc = Pause"
+	controls_hint.text = "Gamepad: Stick = Carven / Air-Spins & Flips | RT/LT = Tempo/Bremsen | A = Sprung & Rail-Pop | RB/B = Grab\nWASD: A/D = Carven/Spins | W/S = Tempo/Bremsen/Flips | Space = Sprung | Shift/E = Grab  |  F11 = Vollbild  |  R = Neustart  |  Esc = Pause"
 	controls_hint.add_theme_font_size_override("font_size", 13)
 	controls_hint.add_theme_color_override("font_color", Color(0.70, 0.80, 0.92))
 	footer.add_child(controls_hint)
