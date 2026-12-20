@@ -26,13 +26,14 @@ func setup(
 	show_rank: bool,
 	track_data: TrackData = null,
 	all_riders: Array[Snowboarder] = [],
-	ghost_rider: GhostRider = null
+	ghost_rider: GhostRider = null,
+	compact_for_touch: bool = false
 ) -> void:
 	_rider = rider
 	_score_enabled = score_enabled
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	_build_hud(show_rank, track_data, all_riders, ghost_rider)
+	_build_hud(show_rank, track_data, all_riders, ghost_rider, compact_for_touch)
 	_rider.trick_landed.connect(_on_trick_landed)
 	_rider.checkpoint_reached.connect(_on_checkpoint_reached)
 
@@ -115,7 +116,8 @@ func _build_hud(
 	show_rank: bool,
 	track_data: TrackData,
 	all_riders: Array[Snowboarder],
-	ghost_rider: GhostRider
+	ghost_rider: GhostRider,
+	compact_for_touch: bool
 ) -> void:
 	var margin := MarginContainer.new()
 	margin.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -194,7 +196,7 @@ func _build_hud(
 	bottom.alignment = BoxContainer.ALIGNMENT_END
 	root.add_child(bottom)
 
-	if track_data != null:
+	if track_data != null and not compact_for_touch:
 		var bl := VBoxContainer.new()
 		bl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		bl.alignment = BoxContainer.ALIGNMENT_END
@@ -212,6 +214,19 @@ func _build_hud(
 	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	bottom.add_child(spacer)
+
+	if compact_for_touch:
+		# Place speed indicator cleanly in top-right stack on touch devices so it never collides with Jump pad
+		_charge_bar = ProgressBar.new()
+		_charge_bar.custom_minimum_size = Vector2(130, 8)
+		_charge_bar.show_percentage = false
+		_charge_bar.visible = false
+		top_right.add_child(_charge_bar)
+
+		_speed_label = _make_hud_label("0 km/h", 26, Color(0.95, 0.98, 1.0))
+		_speed_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		top_right.add_child(_speed_label)
+		return
 
 	var br := VBoxContainer.new()
 	br.mouse_filter = Control.MOUSE_FILTER_IGNORE

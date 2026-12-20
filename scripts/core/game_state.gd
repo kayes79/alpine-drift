@@ -20,12 +20,27 @@ var sound_enabled: bool = true
 var master_volume: float = 0.85
 var fullscreen_pref: bool = false
 var resolution_index: int = 2 # Default: 1920x1080 (Full HD)
+var touch_controls_pref: bool = false
+var tilt_steering: bool = false
 
 
 func _ready() -> void:
+	if is_mobile_platform():
+		high_graphics = false
+		touch_controls_pref = true
+	elif DisplayServer.is_touchscreen_available():
+		touch_controls_pref = true
 	_load_records()
 	_load_settings()
 	apply_display_settings()
+
+
+func is_mobile_platform() -> bool:
+	return OS.has_feature("android") or OS.has_feature("ios")
+
+
+func should_show_touch_controls() -> bool:
+	return config.player_count == 1 and touch_controls_pref
 
 
 func is_fullscreen() -> bool:
@@ -57,6 +72,8 @@ func get_selected_resolution() -> Vector2i:
 
 
 func get_3d_render_scale() -> float:
+	if is_mobile_platform():
+		return 1.0 if high_graphics else 0.85
 	if not is_fullscreen():
 		return 1.0
 	var screen_id: int = DisplayServer.window_get_current_screen()
@@ -68,6 +85,8 @@ func get_3d_render_scale() -> float:
 
 
 func apply_display_settings() -> void:
+	if is_mobile_platform():
+		return
 	var target_res: Vector2i = get_selected_resolution()
 	if fullscreen_pref:
 		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_EXCLUSIVE_FULLSCREEN)
@@ -117,6 +136,8 @@ func save_settings() -> void:
 		"master_volume": snappedf(master_volume, 0.01),
 		"fullscreen": fullscreen_pref,
 		"resolution_index": resolution_index,
+		"touch_controls": touch_controls_pref,
+		"tilt_steering": tilt_steering,
 	}
 	var file: FileAccess = FileAccess.open(SETTINGS_PATH, FileAccess.WRITE)
 	if file == null:
@@ -150,6 +171,8 @@ func _load_settings() -> void:
 	master_volume = clampf(float(d.get("master_volume", master_volume)), 0.05, 1.0)
 	fullscreen_pref = bool(d.get("fullscreen", false))
 	resolution_index = clampi(int(d.get("resolution_index", resolution_index)), 0, RESOLUTIONS.size() - 1)
+	touch_controls_pref = bool(d.get("touch_controls", touch_controls_pref))
+	tilt_steering = bool(d.get("tilt_steering", tilt_steering))
 
 
 func _int_to_split_layout(v: int) -> RunConfig.SplitLayout:

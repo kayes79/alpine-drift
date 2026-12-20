@@ -3,17 +3,50 @@ extends RefCounted
 
 const STICK_DEADZONE: float = 0.16
 
+static var _touch_active: bool = false
+static var _touch_steer: float = 0.0
+static var _touch_throttle: float = 0.0
+static var _touch_jump: bool = false
+static var _touch_grab: bool = false
+
+
+static func set_touch_state(steer: float, throttle: float, jump_held: bool, grab_held: bool) -> void:
+	_touch_active = true
+	_touch_steer = clampf(steer, -1.0, 1.0)
+	_touch_throttle = clampf(throttle, -1.0, 1.0)
+	_touch_jump = jump_held
+	_touch_grab = grab_held
+
+
+static func clear_touch_state() -> void:
+	_touch_active = false
+	_touch_steer = 0.0
+	_touch_throttle = 0.0
+	_touch_jump = false
+	_touch_grab = false
+
 
 static func sample_player_input(scheme: RunConfig.InputScheme) -> Dictionary:
 	match scheme:
 		RunConfig.InputScheme.AUTO_1P:
 			var kb: Dictionary = _sample_wasd()
 			var gp: Dictionary = _sample_gamepad(0)
+			var steer: float = gp["steer"] if absf(float(gp["steer"])) > absf(float(kb["steer"])) else kb["steer"]
+			var throttle: float = gp["throttle"] if absf(float(gp["throttle"])) > absf(float(kb["throttle"])) else kb["throttle"]
+			var jump_h: bool = bool(kb["jump_held"]) or bool(gp["jump_held"])
+			var grab_h: bool = bool(kb["grab_held"]) or bool(gp["grab_held"])
+			if _touch_active:
+				if absf(_touch_steer) > absf(steer):
+					steer = _touch_steer
+				if absf(_touch_throttle) > absf(throttle):
+					throttle = _touch_throttle
+				jump_h = jump_h or _touch_jump
+				grab_h = grab_h or _touch_grab
 			return {
-				"steer": gp["steer"] if absf(float(gp["steer"])) > absf(float(kb["steer"])) else kb["steer"],
-				"throttle": gp["throttle"] if absf(float(gp["throttle"])) > absf(float(kb["throttle"])) else kb["throttle"],
-				"jump_held": bool(kb["jump_held"]) or bool(gp["jump_held"]),
-				"grab_held": bool(kb["grab_held"]) or bool(gp["grab_held"]),
+				"steer": steer,
+				"throttle": throttle,
+				"jump_held": jump_h,
+				"grab_held": grab_h,
 			}
 		RunConfig.InputScheme.GAMEPAD_0:
 			return _sample_gamepad(0)

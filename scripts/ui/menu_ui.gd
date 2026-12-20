@@ -25,6 +25,8 @@ var _speed_val_label: Label = null
 var _chk_fullscreen: CheckButton = null
 var _chk_high_gfx: CheckButton = null
 var _res_opt: OptionButton = null
+var _chk_touch: CheckButton = null
+var _chk_tilt: CheckButton = null
 var _chk_sound: CheckButton = null
 var _vol_slider: HSlider = null
 var _track_list_box: VBoxContainer = null
@@ -316,12 +318,15 @@ func _build_ui() -> void:
 
 	right_vbox.add_child(_make_section_title("4. ANZEIGE, GRAFIK & AUDIO"))
 
+	var is_mobile: bool = GameState.is_mobile_platform()
+
 	var gfx_row := HBoxContainer.new()
 	gfx_row.add_theme_constant_override("separation", 16)
 	right_vbox.add_child(gfx_row)
 
 	_chk_fullscreen = CheckButton.new()
 	_chk_fullscreen.text = "Vollbildmodus (F11)"
+	_chk_fullscreen.visible = not is_mobile
 	_chk_fullscreen.toggled.connect(func(v: bool) -> void: GameState.set_fullscreen(v))
 	gfx_row.add_child(_chk_fullscreen)
 
@@ -334,6 +339,7 @@ func _build_ui() -> void:
 	gfx_row.add_child(_chk_high_gfx)
 
 	var res_row := HBoxContainer.new()
+	res_row.visible = not is_mobile
 	res_row.add_theme_constant_override("separation", 12)
 	var res_lbl := Label.new()
 	res_lbl.text = "Auflösung:"
@@ -347,6 +353,28 @@ func _build_ui() -> void:
 	_res_opt.item_selected.connect(func(idx: int) -> void: GameState.set_resolution_index(idx))
 	res_row.add_child(_res_opt)
 	right_vbox.add_child(res_row)
+
+	var touch_row := HBoxContainer.new()
+	touch_row.add_theme_constant_override("separation", 16)
+	right_vbox.add_child(touch_row)
+
+	_chk_touch = CheckButton.new()
+	_chk_touch.text = "Touch-Steuerung (Android / Tablet)"
+	_chk_touch.toggled.connect(func(v: bool) -> void:
+		GameState.touch_controls_pref = v
+		if _chk_tilt != null:
+			_chk_tilt.visible = v
+		GameState.save_settings()
+	)
+	touch_row.add_child(_chk_touch)
+
+	_chk_tilt = CheckButton.new()
+	_chk_tilt.text = "Neigungssteuerung (Kippen)"
+	_chk_tilt.toggled.connect(func(v: bool) -> void:
+		GameState.tilt_steering = v
+		GameState.save_settings()
+	)
+	touch_row.add_child(_chk_tilt)
 
 	var audio_row := HBoxContainer.new()
 	audio_row.add_theme_constant_override("separation", 12)
@@ -503,6 +531,11 @@ func _sync_ui_from_config() -> void:
 		_chk_high_gfx.set_pressed_no_signal(GameState.high_graphics)
 	if _res_opt != null:
 		_res_opt.select(GameState.resolution_index)
+	if _chk_touch != null:
+		_chk_touch.set_pressed_no_signal(GameState.touch_controls_pref)
+	if _chk_tilt != null:
+		_chk_tilt.set_pressed_no_signal(GameState.tilt_steering)
+		_chk_tilt.visible = GameState.touch_controls_pref
 	if _chk_sound != null:
 		_chk_sound.set_pressed_no_signal(GameState.sound_enabled)
 	if _vol_slider != null:

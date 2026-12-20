@@ -20,12 +20,18 @@ var _results_shown: bool = false
 var _pause_overlay: Control = null
 var _results_overlay: Control = null
 var _results_body: Label = null
+var _touch_overlay: TouchControlsOverlay = null
 
 
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	_setup_race()
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_GO_BACK_REQUEST and not _results_shown:
+		_toggle_pause()
 
 
 func _exit_tree() -> void:
@@ -165,16 +171,22 @@ func _setup_race() -> void:
 
 	# Per-player HUDs layered cleanly on top of each player's viewport cell
 	var show_rank: bool = _all_riders.size() > 1
+	var use_touch: bool = GameState.should_show_touch_controls()
 	var hud1 := HudPanel.new()
 	cell1.add_child(hud1)
-	hud1.setup(p1, cfg.enable_score_attack, show_rank, _track_data, _all_riders, _ghost_rider)
+	hud1.setup(p1, cfg.enable_score_attack, show_rank, _track_data, _all_riders, _ghost_rider, use_touch)
 	_huds.append(hud1)
 
 	if is_2p and p2 != null and cell2 != null:
 		var hud2 := HudPanel.new()
 		cell2.add_child(hud2)
-		hud2.setup(p2, cfg.enable_score_attack, show_rank, _track_data, _all_riders, _ghost_rider)
+		hud2.setup(p2, cfg.enable_score_attack, show_rank, _track_data, _all_riders, _ghost_rider, false)
 		_huds.append(hud2)
+
+	if use_touch:
+		_touch_overlay = TouchControlsOverlay.new()
+		_touch_overlay.tilt_steering = GameState.tilt_steering
+		add_child(_touch_overlay)
 
 	# --- OVERLAYS (Countdown, Pause, Finish) ---
 	_build_overlays()
@@ -332,12 +344,16 @@ func _show_results() -> void:
 
 	_results_body.text = "\n".join(lines)
 	_results_overlay.visible = true
+	if _touch_overlay != null:
+		_touch_overlay.visible = false
 
 
 func _toggle_pause() -> void:
 	_is_paused = not _is_paused
 	get_tree().paused = _is_paused
 	_pause_overlay.visible = _is_paused
+	if _touch_overlay != null:
+		_touch_overlay.visible = not _is_paused and not _results_shown
 
 
 func _build_overlays() -> void:
@@ -377,7 +393,8 @@ func _build_overlays() -> void:
 	_pause_overlay = _make_modal_overlay("PAUSE", "")
 	var p_btns: VBoxContainer = _pause_overlay.get_meta("buttons_box")
 	p_btns.add_child(_make_action_btn("Weiterfahren", _toggle_pause))
-	p_btns.add_child(_make_action_btn("Vollbild umschalten (F11)", func() -> void: GameState.toggle_fullscreen()))
+	if not GameState.is_mobile_platform():
+		p_btns.add_child(_make_action_btn("Vollbild umschalten (F11)", func() -> void: GameState.toggle_fullscreen()))
 	p_btns.add_child(_make_action_btn("Ton An / Aus", func() -> void:
 		GameState.sound_enabled = not GameState.sound_enabled
 		SoundManager.apply_audio_settings()

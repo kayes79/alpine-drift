@@ -34,6 +34,24 @@ Ein schnelles **3D-Arcade-Snowboard-Spiel** gebaut mit **Godot 4 (`Forward+` Vul
 3. Optional **PCK einbetten (Embed PCK)** aktivieren (erzeugt eine einzige eigenständige `AlpineDrift.exe`).
 4. **Projekt exportieren…** → z. B. nach `builds/AlpineDrift.exe` speichern.
 
+## Android-`.apk` kompilieren
+
+Alpine Drift wechselt auf Android automatisch in den **`Mobile`**-Vulkan-Renderer, sperrt auf **Sensor-Querformat**, aktiviert **Multi-Touch- & optionale Neigungssteuerung** und unterstützt Bluetooth-Gamepads.
+
+### Einmalige Voraussetzungen auf Windows
+1. **OpenJDK 17** installieren (z. B. per PowerShell: `winget install EclipseAdoptium.Temurin.17.JDK`).
+2. **Android SDK** installieren (über **Android Studio** → *SDK Manager* → Android SDK Platform-Tools & Build-Tools, oder über die Google `android` CLI).
+3. Debug-Keystore erstellen (einmalig per PowerShell, falls Android Studio keinen angelegt hat):
+   ```powershell
+   keytool -keyalg RSA -genkeypair -alias androiddebugkey -keypass android -keystore debug.keystore -storepass android -dname "CN=Android Debug,O=Android,C=US" -validity 9999 -deststoretype pkcs12
+   ```
+4. In **Godot 4**: **Editor → Editor-Einstellungen → Export → Android** → Pfade zu **Java SDK (JDK 17)**, **Android SDK** und `debug.keystore` eintragen.
+
+### APK exportieren
+1. **Projekt → Exportieren… → Hinzufügen… → Android**.
+2. Architektur **arm64-v8a** aktivieren (Standard für moderne Android-Geräte) und einen eindeutigen Paketnamen setzen (z. B. `com.alpinedrift.game`).
+3. **Projekt exportieren…** → `builds/AlpineDrift.apk` speichern und aufs Smartphone kopieren (oder via `adb install builds/AlpineDrift.apk` installieren).
+
 ## Godot 4 installieren & Projekt starten
 
 1. **Godot 4 (Standard-Edition, GDScript)** herunterladen (Version **4.3 oder neuer** empfohlen):

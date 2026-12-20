@@ -2,6 +2,15 @@
 
 Alle relevanten Änderungen an **Alpine Drift** werden in dieser Datei nach [Semantic Versioning](https://semver.org/) dokumentiert.
 
+## [0.5.0] - 2026-12-20
+
+### Added
+- **Android-Support & Touch-/Neigungssteuerung:**
+  - Automatischer **`Mobile`-Vulkan-Renderer** auf Android (`renderer/rendering_method.mobile="mobile"`, Desktop bleibt auf `Forward+`) sowie **Sensor-Querformat** (`window/handheld/orientation=4`).
+  - Echtes **Multi-Touch-Overlay (`TouchControlsOverlay`)** mit Carve-Pads (`◀`/`▶`), Gas/Flip, Bremsen/Backflip, Sprung und Grab sowie optionaler **Neigungssteuerung (Accelerometer)**.
+  - Automatische Android-Defaults (Performance-Profil, ausgeblendete Desktop-Auflösungs-/Vollbild-Optionen, kompaktes Touch-HUD ohne Überlappungen, Android-Zurück-Taste für Pause-Menü).
+  - Vollständige Android-`.apk`-Build-Anleitung in `README.md`.
+
 ## [0.4.4] - 2026-12-20
 
 ### Added
