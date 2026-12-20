@@ -2,6 +2,14 @@
 
 Alle relevanten Änderungen an **Alpine Drift** werden in dieser Datei nach [Semantic Versioning](https://semver.org/) dokumentiert.
 
+## [0.4.1] - 2026-12-20
+
+### Added
+- **Dauerhafte Einstellungs-Speicherung (`user://alpine_drift_settings.json`):** Alle geänderten Optionen (Strecke, 1P/2P, Split-Screen-Layout, Eingabegeräte, Score/KI/Ghost, Spielgeschwindigkeit, Vollbild, Grafikstufe, Ton & Lautstärke) werden automatisch gespeichert und beim nächsten Start wiederhergestellt.
+
+### Changed
+- **Ferne Gebirgsmassive grafisch überarbeitet:** Einfache 6-seitige Kegelspitzen wurden durch drei organisch modellierte, mehrgipflige Alpen-Massive (`FastNoiseLite` Ridged-Multifractal) mit natürlichen Proportionen, scharfen Graten und steilheitsabhängiger Fels-/Schnee-Verteilung ersetzt.
+
 ## [0.4.0] - 2026-12-20
 
 ### Added

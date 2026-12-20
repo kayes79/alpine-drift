@@ -237,12 +237,18 @@ func _build_ui() -> void:
 
 	_chk_score = CheckButton.new()
 	_chk_score.text = "Score-Attack & Trick-Wertung (Spins, Grabs, Multiplikator)"
-	_chk_score.toggled.connect(func(v: bool) -> void: GameState.config.enable_score_attack = v)
+	_chk_score.toggled.connect(func(v: bool) -> void:
+		GameState.config.enable_score_attack = v
+		GameState.save_settings()
+	)
 	right_vbox.add_child(_chk_score)
 
 	_chk_ghost = CheckButton.new()
 	_chk_ghost.text = "Bestzeit-Ghost auf der Strecke anzeigen"
-	_chk_ghost.toggled.connect(func(v: bool) -> void: GameState.config.enable_ghost = v)
+	_chk_ghost.toggled.connect(func(v: bool) -> void:
+		GameState.config.enable_ghost = v
+		GameState.save_settings()
+	)
 	right_vbox.add_child(_chk_ghost)
 
 	_chk_ai = CheckButton.new()
@@ -260,7 +266,10 @@ func _build_ui() -> void:
 	_ai_count_spin.min_value = 1
 	_ai_count_spin.max_value = 3
 	_ai_count_spin.step = 1
-	_ai_count_spin.value_changed.connect(func(v: float) -> void: GameState.config.ai_count = int(v))
+	_ai_count_spin.value_changed.connect(func(v: float) -> void:
+		GameState.config.ai_count = int(v)
+		GameState.save_settings()
+	)
 	ai_hbox.add_child(_ai_count_spin)
 
 	var ai_diff_lbl := Label.new()
@@ -317,7 +326,10 @@ func _build_ui() -> void:
 
 	_chk_high_gfx = CheckButton.new()
 	_chk_high_gfx.text = "Hohe Grafik (SSAO & Schatten)"
-	_chk_high_gfx.toggled.connect(func(v: bool) -> void: GameState.high_graphics = v)
+	_chk_high_gfx.toggled.connect(func(v: bool) -> void:
+		GameState.high_graphics = v
+		GameState.save_settings()
+	)
 	gfx_row.add_child(_chk_high_gfx)
 
 	var audio_row := HBoxContainer.new()
@@ -479,6 +491,7 @@ func _rebuild_track_cards() -> void:
 func _on_speed_changed(percent: float) -> void:
 	GameState.config.speed_scale = clampf(percent / 100.0, 0.60, 1.40)
 	_update_speed_label(GameState.config.speed_scale)
+	GameState.save_settings()
 
 
 func _update_speed_label(scale_val: float) -> void:
@@ -500,11 +513,13 @@ func _update_speed_label(scale_val: float) -> void:
 func _on_sound_toggled(enabled: bool) -> void:
 	GameState.sound_enabled = enabled
 	SoundManager.apply_audio_settings()
+	GameState.save_settings()
 
 
 func _on_volume_changed(vol: float) -> void:
 	GameState.master_volume = vol
 	SoundManager.apply_audio_settings()
+	GameState.save_settings()
 
 
 func _on_reset_records() -> void:
@@ -526,6 +541,7 @@ func _populate_input_dropdown(opt: OptionButton, schemes: Array[RunConfig.InputS
 
 func _on_track_selected(track_id: String) -> void:
 	GameState.config.track_id = track_id
+	GameState.save_settings()
 	_sync_ui_from_config()
 
 
@@ -538,11 +554,13 @@ func _on_player_count_selected(count: int) -> void:
 			GameState.config.p2_input = RunConfig.InputScheme.WASD if GameState.config.p1_input != RunConfig.InputScheme.WASD else RunConfig.InputScheme.GAMEPAD_0
 	else:
 		GameState.config.p1_input = RunConfig.InputScheme.AUTO_1P
+	GameState.save_settings()
 	_sync_ui_from_config()
 
 
 func _on_split_layout_selected(layout: RunConfig.SplitLayout) -> void:
 	GameState.config.split_layout = layout
+	GameState.save_settings()
 	_sync_ui_from_config()
 
 
@@ -550,28 +568,33 @@ func _on_p1_input_changed(index: int) -> void:
 	var list: Array[RunConfig.InputScheme] = INPUT_SCHEMES_2P if GameState.config.player_count == 2 else INPUT_SCHEMES_1P
 	if index >= 0 and index < list.size():
 		GameState.config.p1_input = list[index]
+		GameState.save_settings()
 
 
 func _on_p2_input_changed(index: int) -> void:
 	if index >= 0 and index < INPUT_SCHEMES_2P.size():
 		GameState.config.p2_input = INPUT_SCHEMES_2P[index]
+		GameState.save_settings()
 
 
 func _on_swap_inputs() -> void:
 	var tmp: RunConfig.InputScheme = GameState.config.p1_input
 	GameState.config.p1_input = GameState.config.p2_input
 	GameState.config.p2_input = tmp
+	GameState.save_settings()
 	_sync_ui_from_config()
 
 
 func _on_ai_toggled(enabled: bool) -> void:
 	GameState.config.enable_ai_opponents = enabled
 	_ai_details_row.visible = enabled
+	GameState.save_settings()
 
 
 func _on_ai_diff_changed(index: int) -> void:
 	if index >= 0 and index < AI_DIFFICULTIES.size():
 		GameState.config.ai_difficulty = AI_DIFFICULTIES[index]
+		GameState.save_settings()
 
 
 func _on_joy_connection_changed(_device: int, _connected: bool) -> void:

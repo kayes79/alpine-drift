@@ -379,6 +379,7 @@ func _build_overlays() -> void:
 	p_btns.add_child(_make_action_btn("Ton An / Aus", func() -> void:
 		GameState.sound_enabled = not GameState.sound_enabled
 		SoundManager.apply_audio_settings()
+		GameState.save_settings()
 	))
 	p_btns.add_child(_make_action_btn("Strecke neu starten (R)", func() -> void:
 		get_tree().paused = false

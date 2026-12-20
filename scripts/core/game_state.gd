@@ -1,6 +1,7 @@
 extends Node
 
 const RECORDS_PATH: String = "user://alpine_drift_records.json"
+const SETTINGS_PATH: String = "user://alpine_drift_settings.json"
 const RECORDS_SCHEMA_VERSION: int = 2
 
 var config: RunConfig = RunConfig.new()
@@ -8,10 +9,14 @@ var records: Dictionary = {}
 var high_graphics: bool = true
 var sound_enabled: bool = true
 var master_volume: float = 0.85
+var fullscreen_pref: bool = false
 
 
 func _ready() -> void:
 	_load_records()
+	_load_settings()
+	if fullscreen_pref:
+		set_fullscreen(true)
 
 
 func is_fullscreen() -> bool:
@@ -23,14 +28,97 @@ func is_fullscreen() -> bool:
 
 
 func set_fullscreen(enabled: bool) -> void:
+	fullscreen_pref = enabled
 	if enabled:
 		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_EXCLUSIVE_FULLSCREEN)
 	else:
 		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_WINDOWED)
+	save_settings()
 
 
 func toggle_fullscreen() -> void:
 	set_fullscreen(not is_fullscreen())
+
+
+func save_settings() -> void:
+	var data: Dictionary = {
+		"track_id": config.track_id,
+		"player_count": config.player_count,
+		"split_layout": int(config.split_layout),
+		"p1_input": int(config.p1_input),
+		"p2_input": int(config.p2_input),
+		"enable_score_attack": config.enable_score_attack,
+		"enable_ai_opponents": config.enable_ai_opponents,
+		"ai_count": config.ai_count,
+		"ai_difficulty": int(config.ai_difficulty),
+		"enable_ghost": config.enable_ghost,
+		"speed_scale": snappedf(config.speed_scale, 0.01),
+		"high_graphics": high_graphics,
+		"sound_enabled": sound_enabled,
+		"master_volume": snappedf(master_volume, 0.01),
+		"fullscreen": fullscreen_pref,
+	}
+	var file: FileAccess = FileAccess.open(SETTINGS_PATH, FileAccess.WRITE)
+	if file == null:
+		return
+	file.store_string(JSON.stringify(data, "\t"))
+
+
+func _load_settings() -> void:
+	if not FileAccess.file_exists(SETTINGS_PATH):
+		return
+	var file: FileAccess = FileAccess.open(SETTINGS_PATH, FileAccess.READ)
+	if file == null:
+		return
+	var parsed: Variant = JSON.parse_string(file.get_as_text())
+	if not (parsed is Dictionary):
+		return
+	var d: Dictionary = parsed
+	config.track_id = str(d.get("track_id", config.track_id))
+	config.player_count = clampi(int(d.get("player_count", config.player_count)), 1, 2)
+	config.split_layout = _int_to_split_layout(int(d.get("split_layout", int(config.split_layout))))
+	config.p1_input = _int_to_input_scheme(int(d.get("p1_input", int(config.p1_input))))
+	config.p2_input = _int_to_input_scheme(int(d.get("p2_input", int(config.p2_input))))
+	config.enable_score_attack = bool(d.get("enable_score_attack", config.enable_score_attack))
+	config.enable_ai_opponents = bool(d.get("enable_ai_opponents", config.enable_ai_opponents))
+	config.ai_count = clampi(int(d.get("ai_count", config.ai_count)), 1, 3)
+	config.ai_difficulty = _int_to_ai_diff(int(d.get("ai_difficulty", int(config.ai_difficulty))))
+	config.enable_ghost = bool(d.get("enable_ghost", config.enable_ghost))
+	config.speed_scale = clampf(float(d.get("speed_scale", config.speed_scale)), 0.60, 1.40)
+	high_graphics = bool(d.get("high_graphics", high_graphics))
+	sound_enabled = bool(d.get("sound_enabled", sound_enabled))
+	master_volume = clampf(float(d.get("master_volume", master_volume)), 0.05, 1.0)
+	fullscreen_pref = bool(d.get("fullscreen", false))
+
+
+func _int_to_split_layout(v: int) -> RunConfig.SplitLayout:
+	if v == int(RunConfig.SplitLayout.HORIZONTAL):
+		return RunConfig.SplitLayout.HORIZONTAL
+	return RunConfig.SplitLayout.VERTICAL
+
+
+func _int_to_input_scheme(v: int) -> RunConfig.InputScheme:
+	match v:
+		int(RunConfig.InputScheme.AUTO_1P):
+			return RunConfig.InputScheme.AUTO_1P
+		int(RunConfig.InputScheme.GAMEPAD_0):
+			return RunConfig.InputScheme.GAMEPAD_0
+		int(RunConfig.InputScheme.GAMEPAD_1):
+			return RunConfig.InputScheme.GAMEPAD_1
+		int(RunConfig.InputScheme.WASD):
+			return RunConfig.InputScheme.WASD
+		int(RunConfig.InputScheme.ARROWS):
+			return RunConfig.InputScheme.ARROWS
+	return RunConfig.InputScheme.AUTO_1P
+
+
+func _int_to_ai_diff(v: int) -> RunConfig.AiDifficulty:
+	match v:
+		int(RunConfig.AiDifficulty.EASY):
+			return RunConfig.AiDifficulty.EASY
+		int(RunConfig.AiDifficulty.HARD):
+			return RunConfig.AiDifficulty.HARD
+	return RunConfig.AiDifficulty.MEDIUM
 
 
 func get_track_record(track_id: String) -> Dictionary:

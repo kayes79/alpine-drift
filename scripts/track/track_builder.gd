@@ -193,62 +193,77 @@ static func _build_terrain_mesh(parent: Node3D, track_data: TrackData, theme: St
 
 static func _build_distant_mountains(parent: Node3D, track_data: TrackData, theme: String) -> void:
 	var rng := RandomNumberGenerator.new()
-	rng.seed = int(track_data.track_def.get("seed", 1000)) + 404
+	var base_seed: int = int(track_data.track_def.get("seed", 1000)) + 404
+	rng.seed = base_seed
 
-	var rock_color := Color(0.28, 0.34, 0.44)
-	var cap_color := Color(0.92, 0.95, 1.0)
+	var rock_color := Color(0.24, 0.30, 0.40)
+	var shadow_rock := Color(0.16, 0.21, 0.31)
+	var snow_color := Color(0.86, 0.91, 0.98)
 	if theme == "golden_glacier":
-		rock_color = Color(0.34, 0.30, 0.36)
-		cap_color = Color(0.98, 0.90, 0.84)
+		rock_color = Color(0.32, 0.26, 0.33)
+		shadow_rock = Color(0.20, 0.17, 0.25)
+		snow_color = Color(0.95, 0.84, 0.78)
 	elif theme == "night_floodlight":
-		rock_color = Color(0.10, 0.14, 0.24)
-		cap_color = Color(0.64, 0.74, 0.88)
+		rock_color = Color(0.08, 0.12, 0.22)
+		shadow_rock = Color(0.04, 0.07, 0.14)
+		snow_color = Color(0.56, 0.68, 0.84)
 
-	var peak_mesh: ArrayMesh = _create_mountain_peak_mesh(rock_color, cap_color)
-	var peak_mat := StandardMaterial3D.new()
-	peak_mat.vertex_color_use_as_albedo = true
-	peak_mat.roughness = 0.88
+	# Build 3 distinct sculpted multi-ridge alpine massif meshes so the horizon looks organic & monumental
+	var massif_meshes: Array[ArrayMesh] = [
+		_create_alpine_massif_mesh(base_seed + 11, rock_color, shadow_rock, snow_color),
+		_create_alpine_massif_mesh(base_seed + 29, rock_color, shadow_rock, snow_color),
+		_create_alpine_massif_mesh(base_seed + 53, rock_color, shadow_rock, snow_color),
+	]
+	var buckets: Array = [[], [], []]
 
-	var peak_transforms: Array[Transform3D] = []
-	var s: float = -80.0
-	while s < track_data.total_length + 340.0:
+	var s: float = -120.0
+	while s < track_data.total_length + 420.0:
 		var c: Dictionary = track_data.sample_centerline(clampf(s, track_data.min_s, track_data.max_s))
 		var cpos: Vector3 = c["pos"]
 		for side: int in [-1, 1]:
 			var side_slope: float = float(c["side_slope"])
 			var is_valley: bool = (float(side) * side_slope) < 0.0
-			var dist: float = rng.randf_range(210.0, 380.0) if is_valley else rng.randf_range(165.0, 290.0)
-			var y_off: float = -115.0 if is_valley else -35.0
-			var pos := Vector3(cpos.x + float(side) * dist, cpos.y + y_off, -s + rng.randf_range(-40.0, 40.0))
-			var sx: float = rng.randf_range(65.0, 145.0)
-			var sy: float = rng.randf_range(115.0, 260.0)
-			var sz: float = rng.randf_range(65.0, 145.0)
+			# Distant panoramic range across the valley, closer alpine ridges on the mountain flank
+			var dist: float = rng.randf_range(340.0, 520.0) if is_valley else rng.randf_range(260.0, 410.0)
+			var y_off: float = -140.0 if is_valley else -70.0
+			var pos := Vector3(cpos.x + float(side) * dist, cpos.y + y_off, -s + rng.randf_range(-55.0, 55.0))
+			# Monumental natural proportions: broad massif base (240..420m wide), majestic height (120..215m)
+			var sx: float = rng.randf_range(240.0, 410.0)
+			var sy: float = rng.randf_range(120.0, 215.0)
+			var sz: float = rng.randf_range(200.0, 350.0)
 			var basis := Basis.from_euler(Vector3(0.0, rng.randf_range(0.0, TAU), 0.0)).scaled(Vector3(sx, sy, sz))
-			peak_transforms.append(Transform3D(basis, pos))
-		s += 110.0
+			buckets[rng.randi_range(0, 2)].append(Transform3D(basis, pos))
+		s += 175.0
 
-	# Dramatic backdrop peaks beyond the finish line
+	# Sweeping alpine horizon backdrop beyond the finish line
 	var end_c: Dictionary = track_data.sample_centerline(track_data.total_length)
 	var end_pos: Vector3 = end_c["pos"]
 	for i: int in range(-3, 4):
-		var pos := Vector3(end_pos.x + float(i) * 115.0, end_pos.y - 70.0, end_pos.z - rng.randf_range(280.0, 420.0))
-		var scale_v := Vector3(rng.randf_range(90.0, 150.0), rng.randf_range(160.0, 290.0), rng.randf_range(90.0, 150.0))
+		var pos := Vector3(end_pos.x + float(i) * 210.0, end_pos.y - 115.0, end_pos.z - rng.randf_range(420.0, 590.0))
+		var scale_v := Vector3(rng.randf_range(290.0, 460.0), rng.randf_range(160.0, 275.0), rng.randf_range(230.0, 360.0))
 		var basis := Basis.from_euler(Vector3(0.0, rng.randf_range(0.0, TAU), 0.0)).scaled(scale_v)
-		peak_transforms.append(Transform3D(basis, pos))
+		buckets[absi(i) % 3].append(Transform3D(basis, pos))
 
-	var mm := MultiMesh.new()
-	mm.transform_format = MultiMesh.TRANSFORM_3D
-	mm.mesh = peak_mesh
-	mm.instance_count = peak_transforms.size()
-	for i: int in range(peak_transforms.size()):
-		mm.set_instance_transform(i, peak_transforms[i])
+	var peak_mat := StandardMaterial3D.new()
+	peak_mat.vertex_color_use_as_albedo = true
+	peak_mat.roughness = 0.90
 
-	var mmi := MultiMeshInstance3D.new()
-	mmi.name = "AlpinePeaks"
-	mmi.multimesh = mm
-	mmi.material_override = peak_mat
-	mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	parent.add_child(mmi)
+	for b_idx: int in range(3):
+		var tlist: Array = buckets[b_idx]
+		if tlist.is_empty():
+			continue
+		var mm := MultiMesh.new()
+		mm.transform_format = MultiMesh.TRANSFORM_3D
+		mm.mesh = massif_meshes[b_idx]
+		mm.instance_count = tlist.size()
+		for i: int in range(tlist.size()):
+			mm.set_instance_transform(i, tlist[i])
+		var mmi := MultiMeshInstance3D.new()
+		mmi.name = "AlpineMassif_%d" % b_idx
+		mmi.multimesh = mm
+		mmi.material_override = peak_mat
+		mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		parent.add_child(mmi)
 
 
 static func _build_obstacles_and_forest(parent: Node3D, track_data: TrackData, theme: String) -> void:
@@ -853,11 +868,116 @@ static func _create_boulder_mesh() -> ArrayMesh:
 	return st.commit()
 
 
-static func _create_mountain_peak_mesh(rock_color: Color, cap_color: Color) -> ArrayMesh:
+static func _create_alpine_massif_mesh(
+	seed_val: int,
+	rock_color: Color,
+	shadow_rock: Color,
+	snow_color: Color
+) -> ArrayMesh:
+	var noise := FastNoiseLite.new()
+	noise.seed = seed_val
+	noise.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
+	noise.fractal_type = FastNoiseLite.FRACTAL_RIDGED
+	noise.fractal_octaves = 4
+	noise.frequency = 1.65
+
+	var snow_noise := FastNoiseLite.new()
+	snow_noise.seed = seed_val + 131
+	snow_noise.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
+	snow_noise.frequency = 2.6
+
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed_val
+
+	# 3 organic summit centers forming a realistic multi-peak alpine ridge massif
+	var peaks: Array[Dictionary] = [
+		{"x": rng.randf_range(-0.12, 0.12), "z": rng.randf_range(-0.10, 0.10), "h": 1.0, "rx": 0.62, "rz": 0.48},
+		{"x": rng.randf_range(-0.42, -0.22), "z": rng.randf_range(-0.18, 0.18), "h": rng.randf_range(0.62, 0.80), "rx": 0.44, "rz": 0.42},
+		{"x": rng.randf_range(0.22, 0.44), "z": rng.randf_range(-0.18, 0.18), "h": rng.randf_range(0.55, 0.76), "rx": 0.46, "rz": 0.40},
+	]
+
+	var grid_n: int = 21
+	var verts: Array[Vector3] = []
+	var heights: PackedFloat32Array = PackedFloat32Array()
+	verts.resize(grid_n * grid_n)
+	heights.resize(grid_n * grid_n)
+
+	for iz: int in range(grid_n):
+		var v: float = lerpf(-1.0, 1.0, float(iz) / float(grid_n - 1))
+		for ix: int in range(grid_n):
+			var u: float = lerpf(-1.0, 1.0, float(ix) / float(grid_n - 1))
+			var radial: float = sqrt(u * u + v * v)
+			var edge_mask: float = clampf(1.0 - smoothstep(0.58, 0.98, radial), 0.0, 1.0)
+
+			var base_h: float = 0.0
+			for pk: Dictionary in peaks:
+				var du: float = (u - float(pk["x"])) / float(pk["rx"])
+				var dv: float = (v - float(pk["z"])) / float(pk["rz"])
+				var d: float = sqrt(du * du + dv * dv)
+				# Crisp alpine pyramidal ridge falloff with concave sweeping lower slopes
+				var contrib: float = pow(maxf(0.0, 1.0 - d), 1.55) * float(pk["h"])
+				base_h = maxf(base_h, contrib)
+
+			# Ridged multifractal carving creates authentic alpine arêtes & couloirs
+			var ridge: float = clampf(noise.get_noise_2d(u, v) * 0.5 + 0.5, 0.0, 1.0)
+			var h: float = maxf(0.0, (base_h * (0.68 + 0.48 * ridge)) * edge_mask)
+			var idx: int = iz * grid_n + ix
+			heights[idx] = h
+			verts[idx] = Vector3(u * 0.5, h, v * 0.5)
+
+	# Compute organic per-vertex slope & altitude snow/rock coloring
+	var cols: Array[Color] = []
+	cols.resize(grid_n * grid_n)
+	var step_u: float = 1.0 / float(grid_n - 1)
+	for iz: int in range(grid_n):
+		for ix: int in range(grid_n):
+			var idx: int = iz * grid_n + ix
+			var h: float = heights[idx]
+			var hl: float = heights[iz * grid_n + maxi(ix - 1, 0)]
+			var hr: float = heights[iz * grid_n + mini(ix + 1, grid_n - 1)]
+			var hu: float = heights[maxi(iz - 1, 0) * grid_n + ix]
+			var hd: float = heights[mini(iz + 1, grid_n - 1) * grid_n + ix]
+			var slope_grad: float = sqrt(pow((hr - hl) / (2.0 * step_u), 2.0) + pow((hd - hu) / (2.0 * step_u), 2.0))
+
+			var u: float = verts[idx].x * 2.0
+			var v: float = verts[idx].z * 2.0
+			var sn_var: float = snow_noise.get_noise_2d(u, v) * 0.14
+			# Snow sticks naturally to upper ridges, saddles, and gentler slopes; steep cliff faces show granite rock!
+			var snow_alt: float = smoothstep(0.24, 0.62, h + sn_var)
+			var snow_slope: float = 1.0 - smoothstep(0.95, 1.95, slope_grad)
+			var snow_mask: float = clampf(snow_alt * (0.38 + 0.62 * snow_slope) + smoothstep(0.76, 0.96, h) * 0.55, 0.0, 1.0)
+
+			var base_rock: Color = shadow_rock.lerp(rock_color, clampf(h * 1.4, 0.0, 1.0))
+			cols[idx] = base_rock.lerp(snow_color, snow_mask)
+
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	_add_cone(st, Vector3(0.0, 0.0, 0.0), 1.0, 0.38, 0.62, 6, rock_color, rock_color.lerp(cap_color, 0.35))
-	_add_cone(st, Vector3(0.0, 0.62, 0.0), 0.38, 0.01, 0.38, 6, cap_color.darkened(0.08), cap_color)
+	for iz: int in range(grid_n - 1):
+		for ix: int in range(grid_n - 1):
+			var i00: int = iz * grid_n + ix
+			var i10: int = iz * grid_n + (ix + 1)
+			var i01: int = (iz + 1) * grid_n + ix
+			var i11: int = (iz + 1) * grid_n + (ix + 1)
+
+			# Skip completely flat outer corners
+			if heights[i00] + heights[i10] + heights[i01] + heights[i11] < 0.002:
+				continue
+
+			# Clockwise upward-facing triangles
+			st.set_color(cols[i00])
+			st.add_vertex(verts[i00])
+			st.set_color(cols[i10])
+			st.add_vertex(verts[i10])
+			st.set_color(cols[i11])
+			st.add_vertex(verts[i11])
+
+			st.set_color(cols[i00])
+			st.add_vertex(verts[i00])
+			st.set_color(cols[i11])
+			st.add_vertex(verts[i11])
+			st.set_color(cols[i01])
+			st.add_vertex(verts[i01])
+
 	st.generate_normals()
 	return st.commit()
 
