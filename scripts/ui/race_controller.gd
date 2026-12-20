@@ -62,6 +62,7 @@ func _setup_race() -> void:
 	vp1.world_3d = shared_world
 	vp1.handle_input_locally = false
 	vp1.msaa_3d = Viewport.MSAA_4X if GameState.high_graphics else Viewport.MSAA_2X
+	vp1.scaling_3d_scale = GameState.get_3d_render_scale()
 	vp1.positional_shadow_atlas_size = 4096 if GameState.high_graphics else 2048
 	svc1.add_child(vp1)
 
@@ -113,6 +114,7 @@ func _setup_race() -> void:
 		vp2.name = "ViewportP2"
 		vp2.handle_input_locally = false
 		vp2.msaa_3d = Viewport.MSAA_4X if GameState.high_graphics else Viewport.MSAA_2X
+		vp2.scaling_3d_scale = GameState.get_3d_render_scale()
 		vp2.positional_shadow_atlas_size = 4096 if GameState.high_graphics else 2048
 		vp2.world_3d = shared_world
 		svc2.add_child(vp2)

@@ -24,6 +24,7 @@ var _speed_slider: HSlider = null
 var _speed_val_label: Label = null
 var _chk_fullscreen: CheckButton = null
 var _chk_high_gfx: CheckButton = null
+var _res_opt: OptionButton = null
 var _chk_sound: CheckButton = null
 var _vol_slider: HSlider = null
 var _track_list_box: VBoxContainer = null
@@ -332,6 +333,21 @@ func _build_ui() -> void:
 	)
 	gfx_row.add_child(_chk_high_gfx)
 
+	var res_row := HBoxContainer.new()
+	res_row.add_theme_constant_override("separation", 12)
+	var res_lbl := Label.new()
+	res_lbl.text = "Auflösung:"
+	res_lbl.custom_minimum_size.x = 120
+	res_row.add_child(res_lbl)
+
+	_res_opt = OptionButton.new()
+	_res_opt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	for i: int in range(GameState.RESOLUTIONS.size()):
+		_res_opt.add_item(GameState.get_resolution_label(i), i)
+	_res_opt.item_selected.connect(func(idx: int) -> void: GameState.set_resolution_index(idx))
+	res_row.add_child(_res_opt)
+	right_vbox.add_child(res_row)
+
 	var audio_row := HBoxContainer.new()
 	audio_row.add_theme_constant_override("separation", 12)
 	right_vbox.add_child(audio_row)
@@ -485,6 +501,8 @@ func _sync_ui_from_config() -> void:
 		_chk_fullscreen.set_pressed_no_signal(GameState.is_fullscreen())
 	if _chk_high_gfx != null:
 		_chk_high_gfx.set_pressed_no_signal(GameState.high_graphics)
+	if _res_opt != null:
+		_res_opt.select(GameState.resolution_index)
 	if _chk_sound != null:
 		_chk_sound.set_pressed_no_signal(GameState.sound_enabled)
 	if _vol_slider != null:

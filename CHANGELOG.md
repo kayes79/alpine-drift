@@ -2,6 +2,11 @@
 
 Alle relevanten Änderungen an **Alpine Drift** werden in dieser Datei nach [Semantic Versioning](https://semver.org/) dokumentiert.
 
+## [0.4.4] - 2026-12-20
+
+### Added
+- **Auflösungs-Auswahl im Hauptmenü** (720p, 900p, 1080p Full HD, 1440p QHD, 3440×1440 Ultrawide, 4K UHD) mit automatischer Speicherung, zentrierter Fenstergröße im Fenstermodus und angepasster 3D-Render-Skalierung (`scaling_3d_scale`) im Vollbildmodus.
+
 ## [0.4.3] - 2026-12-20
 
 ### Added

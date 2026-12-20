@@ -4,19 +4,28 @@ const RECORDS_PATH: String = "user://alpine_drift_records.json"
 const SETTINGS_PATH: String = "user://alpine_drift_settings.json"
 const RECORDS_SCHEMA_VERSION: int = 2
 
+const RESOLUTIONS: Array[Vector2i] = [
+	Vector2i(1280, 720),
+	Vector2i(1600, 900),
+	Vector2i(1920, 1080),
+	Vector2i(2560, 1440),
+	Vector2i(3440, 1440),
+	Vector2i(3840, 2160),
+]
+
 var config: RunConfig = RunConfig.new()
 var records: Dictionary = {}
 var high_graphics: bool = true
 var sound_enabled: bool = true
 var master_volume: float = 0.85
 var fullscreen_pref: bool = false
+var resolution_index: int = 2 # Default: 1920x1080 (Full HD)
 
 
 func _ready() -> void:
 	_load_records()
 	_load_settings()
-	if fullscreen_pref:
-		set_fullscreen(true)
+	apply_display_settings()
 
 
 func is_fullscreen() -> bool:
@@ -29,15 +38,65 @@ func is_fullscreen() -> bool:
 
 func set_fullscreen(enabled: bool) -> void:
 	fullscreen_pref = enabled
-	if enabled:
-		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_EXCLUSIVE_FULLSCREEN)
-	else:
-		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_WINDOWED)
+	apply_display_settings()
 	save_settings()
 
 
 func toggle_fullscreen() -> void:
 	set_fullscreen(not is_fullscreen())
+
+
+func set_resolution_index(idx: int) -> void:
+	resolution_index = clampi(idx, 0, RESOLUTIONS.size() - 1)
+	apply_display_settings()
+	save_settings()
+
+
+func get_selected_resolution() -> Vector2i:
+	return RESOLUTIONS[clampi(resolution_index, 0, RESOLUTIONS.size() - 1)]
+
+
+func get_3d_render_scale() -> float:
+	if not is_fullscreen():
+		return 1.0
+	var screen_id: int = DisplayServer.window_get_current_screen()
+	var screen_size: Vector2i = DisplayServer.screen_get_size(screen_id)
+	if screen_size.y <= 0:
+		return 1.0
+	var target_res: Vector2i = get_selected_resolution()
+	return clampf(float(target_res.y) / float(screen_size.y), 0.5, 1.5)
+
+
+func apply_display_settings() -> void:
+	var target_res: Vector2i = get_selected_resolution()
+	if fullscreen_pref:
+		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_EXCLUSIVE_FULLSCREEN)
+	else:
+		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_WINDOWED)
+		var screen_id: int = DisplayServer.window_get_current_screen()
+		var usable: Rect2i = DisplayServer.screen_get_usable_rect(screen_id)
+		var win_size := Vector2i(mini(target_res.x, usable.size.x), mini(target_res.y, usable.size.y))
+		DisplayServer.window_set_size(win_size)
+		var centered_pos: Vector2i = usable.position + (usable.size - win_size) / 2
+		DisplayServer.window_set_position(centered_pos)
+
+
+static func get_resolution_label(idx: int) -> String:
+	var res: Vector2i = RESOLUTIONS[clampi(idx, 0, RESOLUTIONS.size() - 1)]
+	match res:
+		Vector2i(1280, 720):
+			return "1280 × 720 (720p HD)"
+		Vector2i(1600, 900):
+			return "1600 × 900 (900p)"
+		Vector2i(1920, 1080):
+			return "1920 × 1080 (1080p Full HD)"
+		Vector2i(2560, 1440):
+			return "2560 × 1440 (1440p QHD)"
+		Vector2i(3440, 1440):
+			return "3440 × 1440 (Ultrawide)"
+		Vector2i(3840, 2160):
+			return "3840 × 2160 (4K UHD)"
+	return "%d × %d" % [res.x, res.y]
 
 
 func save_settings() -> void:
@@ -57,6 +116,7 @@ func save_settings() -> void:
 		"sound_enabled": sound_enabled,
 		"master_volume": snappedf(master_volume, 0.01),
 		"fullscreen": fullscreen_pref,
+		"resolution_index": resolution_index,
 	}
 	var file: FileAccess = FileAccess.open(SETTINGS_PATH, FileAccess.WRITE)
 	if file == null:
@@ -89,6 +149,7 @@ func _load_settings() -> void:
 	sound_enabled = bool(d.get("sound_enabled", sound_enabled))
 	master_volume = clampf(float(d.get("master_volume", master_volume)), 0.05, 1.0)
 	fullscreen_pref = bool(d.get("fullscreen", false))
+	resolution_index = clampi(int(d.get("resolution_index", resolution_index)), 0, RESOLUTIONS.size() - 1)
 
 
 func _int_to_split_layout(v: int) -> RunConfig.SplitLayout:
