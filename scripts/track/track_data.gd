@@ -193,33 +193,19 @@ func _build_features() -> void:
 			"height": k_height,
 		})
 
-	# 4. On-piste natural obstacles (sparse islands of pines & alpine boulders)
+	# 4. Keep the groomed piste 100% free of trees & boulders; place natural obstacles only off-piste
 	var obs_count: int = int(track_def.get("obstacle_count", 35))
 	for i: int in range(obs_count):
-		var s: float = rng.randf_range(85.0, total_length - 75.0)
+		var s: float = rng.randf_range(60.0, total_length - 50.0)
 		var frame: Dictionary = sample_centerline(s)
 		var hw: float = float(frame["half_width"])
-		var lat: float = rng.randf_range(-hw * 0.90, hw * 0.90)
-
-		var blocked: bool = false
-		for k: Dictionary in kickers:
-			if s > float(k["s_start"]) - 18.0 and s < float(k["s_start"]) + float(k["length"]) + 26.0:
-				if absf(lat - float(k["lat_center"])) < float(k["half_width"]) + 4.8:
-					blocked = true
-					break
-		if blocked:
-			continue
-
-		for cp: Dictionary in checkpoints:
-			if absf(s - float(cp["s"])) < 16.0 and absf(lat) < 8.0:
-				blocked = true
-				break
-		if blocked:
-			continue
+		var side: float = -1.0 if rng.randf() < 0.5 else 1.0
+		# Always strictly outside the groomed piste (at least 3.8m beyond piste edge)
+		var lat: float = side * rng.randf_range(hw + 3.8, hw + 18.0)
 
 		var is_rock: bool = rng.randf() < (0.55 if str(track_def.get("theme", "")) == "golden_glacier" else 0.28)
-		var radius: float = rng.randf_range(1.15, 1.95) if is_rock else rng.randf_range(1.0, 1.45)
-		var height: float = rng.randf_range(1.5, 2.8) if is_rock else rng.randf_range(5.8, 9.4)
+		var radius: float = rng.randf_range(1.2, 2.0) if is_rock else rng.randf_range(1.0, 1.45)
+		var height: float = rng.randf_range(1.6, 2.9) if is_rock else rng.randf_range(6.0, 9.6)
 		var surf: Dictionary = sample_surface(s, lat)
 		obstacles.append({
 			"s": s,

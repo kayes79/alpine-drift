@@ -20,8 +20,13 @@ var _ai_details_row: Control = null
 var _ai_count_spin: SpinBox = null
 var _ai_diff_opt: OptionButton = null
 var _chk_ghost: CheckButton = null
+var _speed_slider: HSlider = null
+var _speed_val_label: Label = null
 var _chk_fullscreen: CheckButton = null
 var _chk_high_gfx: CheckButton = null
+var _chk_sound: CheckButton = null
+var _vol_slider: HSlider = null
+var _track_list_box: VBoxContainer = null
 
 const INPUT_SCHEMES_1P: Array[RunConfig.InputScheme] = [
 	RunConfig.InputScheme.AUTO_1P,
@@ -123,13 +128,8 @@ func _build_ui() -> void:
 	track_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	track_list.add_theme_constant_override("separation", 12)
 	track_scroll.add_child(track_list)
-
-	for track: Dictionary in TrackCatalog.get_all_tracks():
-		var tid: String = str(track["id"])
-		var card_btn: Button = _create_track_card(track)
-		card_btn.pressed.connect(_on_track_selected.bind(tid))
-		track_list.add_child(card_btn)
-		_track_buttons[tid] = card_btn
+	_track_list_box = track_list
+	_rebuild_track_cards()
 
 	# Right Column: Mode, Controls & Modular Options
 	var right_panel: PanelContainer = _make_card_panel()
@@ -278,10 +278,33 @@ func _build_ui() -> void:
 	_ai_details_row = ai_hbox
 	right_vbox.add_child(ai_hbox)
 
+	# Adjustable game speed slider
+	var speed_row := HBoxContainer.new()
+	speed_row.add_theme_constant_override("separation", 12)
+	var speed_lbl := Label.new()
+	speed_lbl.text = "Spielgeschwindigkeit:"
+	speed_lbl.custom_minimum_size.x = 165
+	speed_row.add_child(speed_lbl)
+
+	_speed_slider = HSlider.new()
+	_speed_slider.min_value = 60.0
+	_speed_slider.max_value = 140.0
+	_speed_slider.step = 5.0
+	_speed_slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_speed_slider.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_speed_slider.value_changed.connect(_on_speed_changed)
+	speed_row.add_child(_speed_slider)
+
+	_speed_val_label = Label.new()
+	_speed_val_label.custom_minimum_size.x = 135
+	_speed_val_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	speed_row.add_child(_speed_val_label)
+	right_vbox.add_child(speed_row)
+
 	var sep_gfx := HSeparator.new()
 	right_vbox.add_child(sep_gfx)
 
-	right_vbox.add_child(_make_section_title("4. ANZEIGE & GRAFIK"))
+	right_vbox.add_child(_make_section_title("4. ANZEIGE, GRAFIK & AUDIO"))
 
 	var gfx_row := HBoxContainer.new()
 	gfx_row.add_theme_constant_override("separation", 16)
@@ -293,9 +316,36 @@ func _build_ui() -> void:
 	gfx_row.add_child(_chk_fullscreen)
 
 	_chk_high_gfx = CheckButton.new()
-	_chk_high_gfx.text = "Hohe Grafik (SSAO & 4-Split-Schatten)"
+	_chk_high_gfx.text = "Hohe Grafik (SSAO & Schatten)"
 	_chk_high_gfx.toggled.connect(func(v: bool) -> void: GameState.high_graphics = v)
 	gfx_row.add_child(_chk_high_gfx)
+
+	var audio_row := HBoxContainer.new()
+	audio_row.add_theme_constant_override("separation", 12)
+	right_vbox.add_child(audio_row)
+
+	_chk_sound = CheckButton.new()
+	_chk_sound.text = "Soundeffekte"
+	_chk_sound.toggled.connect(_on_sound_toggled)
+	audio_row.add_child(_chk_sound)
+
+	var vol_lbl := Label.new()
+	vol_lbl.text = "Lautstärke:"
+	audio_row.add_child(vol_lbl)
+
+	_vol_slider = HSlider.new()
+	_vol_slider.min_value = 0.05
+	_vol_slider.max_value = 1.0
+	_vol_slider.step = 0.05
+	_vol_slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_vol_slider.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_vol_slider.value_changed.connect(_on_volume_changed)
+	audio_row.add_child(_vol_slider)
+
+	var reset_rec_btn := Button.new()
+	reset_rec_btn.text = "Rekorde / Ghosts löschen"
+	reset_rec_btn.pressed.connect(_on_reset_records)
+	audio_row.add_child(reset_rec_btn)
 
 	# --- FOOTER ---
 	var footer := HBoxContainer.new()
@@ -399,10 +449,68 @@ func _sync_ui_from_config() -> void:
 	_ai_details_row.visible = cfg.enable_ai_opponents
 	_ai_count_spin.value = cfg.ai_count
 	_ai_diff_opt.select(int(cfg.ai_difficulty))
+	if _speed_slider != null:
+		_speed_slider.set_value_no_signal(round(cfg.speed_scale * 100.0))
+		_update_speed_label(cfg.speed_scale)
 	if _chk_fullscreen != null:
 		_chk_fullscreen.set_pressed_no_signal(GameState.is_fullscreen())
 	if _chk_high_gfx != null:
 		_chk_high_gfx.set_pressed_no_signal(GameState.high_graphics)
+	if _chk_sound != null:
+		_chk_sound.set_pressed_no_signal(GameState.sound_enabled)
+	if _vol_slider != null:
+		_vol_slider.set_value_no_signal(GameState.master_volume)
+
+
+func _rebuild_track_cards() -> void:
+	if _track_list_box == null:
+		return
+	for child: Node in _track_list_box.get_children():
+		child.queue_free()
+	_track_buttons.clear()
+	for track: Dictionary in TrackCatalog.get_all_tracks():
+		var tid: String = str(track["id"])
+		var card_btn: Button = _create_track_card(track)
+		card_btn.pressed.connect(_on_track_selected.bind(tid))
+		_track_list_box.add_child(card_btn)
+		_track_buttons[tid] = card_btn
+
+
+func _on_speed_changed(percent: float) -> void:
+	GameState.config.speed_scale = clampf(percent / 100.0, 0.60, 1.40)
+	_update_speed_label(GameState.config.speed_scale)
+
+
+func _update_speed_label(scale_val: float) -> void:
+	if _speed_val_label == null:
+		return
+	var pct: int = int(round(scale_val * 100.0))
+	var tag: String = "Normal"
+	if pct <= 75:
+		tag = "Entspannt"
+	elif pct < 95:
+		tag = "Moderat"
+	elif pct >= 125:
+		tag = "Turbo"
+	elif pct > 105:
+		tag = "Schnell"
+	_speed_val_label.text = "%d%% (%s)" % [pct, tag]
+
+
+func _on_sound_toggled(enabled: bool) -> void:
+	GameState.sound_enabled = enabled
+	SoundManager.apply_audio_settings()
+
+
+func _on_volume_changed(vol: float) -> void:
+	GameState.master_volume = vol
+	SoundManager.apply_audio_settings()
+
+
+func _on_reset_records() -> void:
+	GameState.clear_all_records()
+	_rebuild_track_cards()
+	_sync_ui_from_config()
 
 
 func _populate_input_dropdown(opt: OptionButton, schemes: Array[RunConfig.InputScheme], current_val: RunConfig.InputScheme) -> void:

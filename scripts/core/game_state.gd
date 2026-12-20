@@ -1,10 +1,13 @@
 extends Node
 
 const RECORDS_PATH: String = "user://alpine_drift_records.json"
+const RECORDS_SCHEMA_VERSION: int = 2
 
 var config: RunConfig = RunConfig.new()
 var records: Dictionary = {}
 var high_graphics: bool = true
+var sound_enabled: bool = true
+var master_volume: float = 0.85
 
 
 func _ready() -> void:
@@ -87,6 +90,11 @@ func format_delta(delta_sec: float) -> String:
 	return "%s%.2fs" % [sign_str, absf(delta_sec)]
 
 
+func clear_all_records() -> void:
+	records.clear()
+	_save_records()
+
+
 func _load_records() -> void:
 	if not FileAccess.file_exists(RECORDS_PATH):
 		return
@@ -95,11 +103,17 @@ func _load_records() -> void:
 		return
 	var parsed: Variant = JSON.parse_string(file.get_as_text())
 	if parsed is Dictionary:
-		records = parsed
+		# Discard outdated v0.1.0 records from before the natural mountainside terrain update
+		if int(parsed.get("_schema_version", 1)) == RECORDS_SCHEMA_VERSION:
+			records = parsed
+		else:
+			records = {}
+			_save_records()
 
 
 func _save_records() -> void:
 	var file: FileAccess = FileAccess.open(RECORDS_PATH, FileAccess.WRITE)
 	if file == null:
 		return
+	records["_schema_version"] = RECORDS_SCHEMA_VERSION
 	file.store_string(JSON.stringify(records, "\t"))

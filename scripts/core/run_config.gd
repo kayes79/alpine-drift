@@ -32,7 +32,8 @@ var enable_score_attack: bool = true
 var enable_ai_opponents: bool = false
 var ai_count: int = 2
 var ai_difficulty: AiDifficulty = AiDifficulty.MEDIUM
-var enable_ghost: bool = true
+var enable_ghost: bool = false
+var speed_scale: float = 1.0
 
 
 func duplicate_config() -> RunConfig:
@@ -47,6 +48,7 @@ func duplicate_config() -> RunConfig:
 	copy.ai_count = ai_count
 	copy.ai_difficulty = ai_difficulty
 	copy.enable_ghost = enable_ghost
+	copy.speed_scale = speed_scale
 	return copy
 
 

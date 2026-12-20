@@ -17,6 +17,7 @@ var ai_preferred_lane: float = 0.0
 var ai_seed: float = 0.0
 var input_scheme: RunConfig.InputScheme = RunConfig.InputScheme.AUTO_1P
 var score_enabled: bool = true
+var speed_scale: float = 1.0
 
 var track_data: TrackData = null
 var race_started: bool = false
@@ -82,7 +83,8 @@ func setup(
 	p_score_enabled: bool,
 	p_ai_diff: RunConfig.AiDifficulty = RunConfig.AiDifficulty.MEDIUM,
 	p_ai_seed: float = 0.0,
-	p_ref_splits: Array = []
+	p_ref_splits: Array = [],
+	p_speed_scale: float = 1.0
 ) -> void:
 	track_data = p_track
 	rider_name = p_name
@@ -94,6 +96,7 @@ func setup(
 	ai_preferred_lane = p_start_lat
 	ai_seed = p_ai_seed
 	reference_splits = p_ref_splits
+	speed_scale = clampf(p_speed_scale, 0.55, 1.50)
 
 	_build_rider_visuals()
 	_build_snow_spray()
@@ -141,6 +144,10 @@ func reset_to_start(start_lat: float) -> void:
 
 func get_speed_kmh() -> float:
 	return velocity.length() * 3.6
+
+
+func get_carve_intensity() -> float:
+	return absf(_last_steer) + (0.85 if _last_throttle < -0.25 else 0.0)
 
 
 func _physics_process(delta: float) -> void:
@@ -283,22 +290,22 @@ func _step_grounded(
 	var board_fwd: Vector3 = (board_fwd_flat - surface_normal * board_fwd_flat.dot(surface_normal)).normalized()
 	var board_right: Vector3 = board_fwd.cross(surface_normal).normalized()
 
-	var grav_vec := Vector3(0.0, -GRAVITY, 0.0)
+	var grav_vec := Vector3(0.0, -GRAVITY * speed_scale, 0.0)
 	var slope_accel: Vector3 = grav_vec - surface_normal * grav_vec.dot(surface_normal)
 
 	var tuck_push: float = 0.0
 	if throttle > 0.0:
-		tuck_push = throttle * 6.8
+		tuck_push = throttle * 6.8 * speed_scale
 		base_drag *= 0.72
 	elif throttle < 0.0:
 		var brake_force: float = absf(throttle) * lerpf(8.0, 18.5, grip)
 		velocity = velocity.move_toward(Vector3.ZERO, brake_force * delta)
 
 	if boost_timer > 0.0:
-		tuck_push += 12.0
+		tuck_push += 12.0 * speed_scale
 
-	if speed < 10.0 and not has_finished:
-		tuck_push += 11.0
+	if speed < 10.0 * speed_scale and not has_finished:
+		tuck_push += 11.0 * speed_scale
 
 	velocity += (slope_accel + board_fwd * tuck_push) * delta
 
@@ -310,7 +317,7 @@ func _step_grounded(
 	var carve_drag: float = absf(steer) * 0.0022 * grip
 	var total_drag: float = (base_drag + carve_drag) * fwd_speed * absf(fwd_speed)
 	fwd_speed = maxf(0.0, fwd_speed - total_drag * delta)
-	var max_speed: float = 47.0 if boost_timer > 0.0 else (43.0 if surface_type == "ICE" else 39.5)
+	var max_speed: float = (47.0 if boost_timer > 0.0 else (43.0 if surface_type == "ICE" else 39.5)) * speed_scale
 	fwd_speed = minf(fwd_speed, max_speed)
 
 	velocity = board_fwd * fwd_speed + board_right * lat_speed
@@ -341,6 +348,8 @@ func _step_grounded(
 		active_trick_text = ""
 		velocity.y = maxf(velocity.y, 0.0) + launch_vy
 		global_position.y = next_y + 0.18
+		if not is_ai:
+			SoundManager.play_jump()
 	else:
 		var natural_drop: float = (global_position.y - next_y)
 		if natural_drop > 0.65 and speed > 22.0:
@@ -394,6 +403,8 @@ func _handle_landing(surf: Dictionary) -> void:
 	if air_time > 0.25:
 		_trigger_snow_burst()
 		impact_occurred.emit(impact_strength * 0.55)
+		if not is_ai:
+			SoundManager.play_land(impact_strength)
 
 	var spin_abs: float = absf(air_spin_deg)
 	var did_trick: bool = (spin_abs >= 140.0 or grab_time >= 0.22) and air_time >= 0.32
@@ -413,11 +424,15 @@ func _handle_landing(surf: Dictionary) -> void:
 				total_score += pts
 				combo_multiplier = mini(combo_multiplier + 1, 5)
 				trick_landed.emit(label + "!", pts, true)
+			if not is_ai:
+				SoundManager.play_trick(true)
 		else:
 			wobble_timer = 0.55
 			velocity *= 0.78
 			combo_multiplier = 1
 			impact_occurred.emit(0.85)
+			if not is_ai:
+				SoundManager.play_trick(false)
 			if score_enabled:
 				trick_landed.emit("Unsauber gelandet!", 0, false)
 	elif air_time > 0.38:
@@ -455,6 +470,8 @@ func _check_checkpoints() -> void:
 		if has_delta:
 			delta_t = split_t - float(reference_splits[next_checkpoint_idx])
 		checkpoint_reached.emit(next_checkpoint_idx + 1, split_t, delta_t, has_delta)
+		if not is_ai:
+			SoundManager.play_checkpoint(has_delta and delta_t <= 0.0)
 		next_checkpoint_idx += 1
 
 

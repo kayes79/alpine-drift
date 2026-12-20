@@ -23,6 +23,7 @@ config/icon="res://icon.svg"
 [autoload]
 
 GameState="*res://scripts/core/game_state.gd"
+SoundManager="*res://scripts/core/sound_manager.gd"
 
 [display]
 

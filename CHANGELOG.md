@@ -2,6 +2,18 @@
 
 Alle relevanten Änderungen an **Alpine Drift** werden in dieser Datei nach [Semantic Versioning](https://semver.org/) dokumentiert.
 
+## [0.3.0] - 2026-12-20
+
+### Added
+- **Prozedurales Audio-System (`SoundManager`):** Geschwindigkeitsabhängiger Fahrtwind, Schnee-Carving-Rauschen, scharfes Eis-Kratzen sowie prozedurale SFX für Countdown, Sprung, Landung, Tricks, Checkpoints und Zieleinlauf (100 % eigenständig, MIT-kompatibel) inkl. Ton-Toggle & Lautstärke-Regler.
+- **Alpine Atmosphäre:** Dynamischer Schneefall (`GPUParticles3D`) um jeden Spieler, Skilift-Masten entlang der Bergflanke und Holz-Berghütten mit warm leuchtenden Fenstern.
+- **Einstellbare Spielgeschwindigkeit:** Stufenloser Regler (60 % – 140 %: Entspannt bis Turbo) im Hauptmenü, der Fahrphysik und Maximalgeschwindigkeit sauber skaliert.
+- **Rekorde-/Ghost-Verwaltung:** Neuer Button „Rekorde / Ghosts löschen“ im Hauptmenü sowie Schema-Versionierung in `GameState`.
+
+### Changed
+- Alle Bäume und Steine direkt auf der präparierten Piste wurden entfernt – Hindernisse stehen nun ausschließlich abseits der Piste (Off-Piste / Wald).
+- `Bestzeit-Ghost` ist standardmäßig ausgeschaltet (frei im Menü zuschaltbar).
+
 ## [0.2.0] - 2026-12-20
 
 ### Added

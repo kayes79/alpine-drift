@@ -12,6 +12,7 @@ var _huds: Array[HudPanel] = []
 
 var _countdown_label: Label = null
 var _countdown_timer: float = 3.2
+var _last_countdown_num: int = 4
 var _race_active: bool = false
 var _is_paused: bool = false
 var _results_shown: bool = false
@@ -25,6 +26,10 @@ func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	_setup_race()
+
+
+func _exit_tree() -> void:
+	SoundManager.stop_riding_ambience()
 
 
 func _setup_race() -> void:
@@ -69,8 +74,12 @@ func _setup_race() -> void:
 
 	# --- SPAWN RIDERS ---
 	var is_2p: bool = (cfg.player_count == 2)
+	var theme: String = str(track_def.get("theme", "day_alpine"))
 	var p1_lat: float = -2.4 if is_2p else 0.0
 	var p1 := _spawn_rider("Spieler 1", Color(0.14, 0.80, 0.98), p1_lat, false, cfg.p1_input)
+	var snow1: GPUParticles3D = TrackBuilder.create_snowfall_particles(theme)
+	snow1.position = Vector3(0.0, 9.0, -10.0)
+	p1.add_child(snow1)
 	_human_riders.append(p1)
 
 	var cam1 := ChaseCamera.new()
@@ -109,6 +118,9 @@ func _setup_race() -> void:
 		svc2.add_child(vp2)
 
 		p2 = _spawn_rider("Spieler 2", Color(1.0, 0.48, 0.14), 2.4, false, cfg.p2_input)
+		var snow2: GPUParticles3D = TrackBuilder.create_snowfall_particles(theme)
+		snow2.position = Vector3(0.0, 9.0, -10.0)
+		p2.add_child(snow2)
 		_human_riders.append(p2)
 
 		var cam2 := ChaseCamera.new()
@@ -191,7 +203,8 @@ func _spawn_rider(
 		GameState.config.enable_score_attack,
 		ai_diff,
 		ai_seed,
-		ref_splits
+		ref_splits,
+		GameState.config.speed_scale
 	)
 	rider.finished_race.connect(_on_rider_finished)
 	_all_riders.append(rider)
@@ -200,6 +213,7 @@ func _spawn_rider(
 
 func _process(delta: float) -> void:
 	if _is_paused:
+		SoundManager.update_riding_ambience(delta, 0.0, 0.0, false, false, false)
 		return
 
 	if not _race_active:
@@ -208,9 +222,13 @@ func _process(delta: float) -> void:
 			var sec_num: int = int(ceil(_countdown_timer - 0.2))
 			_countdown_label.text = str(sec_num)
 			_countdown_label.visible = true
+			if sec_num < _last_countdown_num:
+				_last_countdown_num = sec_num
+				SoundManager.play_countdown(false)
 		else:
 			_race_active = true
 			_countdown_label.text = "GO!"
+			SoundManager.play_countdown(true)
 			for r: Snowboarder in _all_riders:
 				r.race_started = true
 			if _ghost_rider != null:
@@ -218,6 +236,20 @@ func _process(delta: float) -> void:
 			var tw: Tween = create_tween()
 			tw.tween_property(_countdown_label, "modulate:a", 0.0, 0.75)
 			tw.tween_callback(func() -> void: _countdown_label.visible = false)
+
+	# Update dynamic wind / snow / ice carving audio from active human riders
+	var max_kmh: float = 0.0
+	var max_carve: float = 0.0
+	var any_grounded: bool = false
+	var any_ice: bool = false
+	for hr: Snowboarder in _human_riders:
+		max_kmh = maxf(max_kmh, hr.get_speed_kmh())
+		if hr.is_grounded:
+			any_grounded = true
+			max_carve = maxf(max_carve, hr.get_carve_intensity())
+			if hr.surface_type == "ICE":
+				any_ice = true
+	SoundManager.update_riding_ambience(delta, max_kmh, max_carve, any_grounded, any_ice, _race_active and not _results_shown)
 
 	# Compute live rankings
 	var sorted_riders: Array[Snowboarder] = _all_riders.duplicate()
@@ -265,6 +297,7 @@ func _on_rider_finished(_rider: Snowboarder) -> void:
 
 func _show_results() -> void:
 	_results_shown = true
+	SoundManager.play_finish()
 	var cfg: RunConfig = GameState.config
 	var sorted_riders: Array[Snowboarder] = _all_riders.duplicate()
 	sorted_riders.sort_custom(_compare_riders)
@@ -340,6 +373,10 @@ func _build_overlays() -> void:
 	var p_btns: VBoxContainer = _pause_overlay.get_meta("buttons_box")
 	p_btns.add_child(_make_action_btn("Weiterfahren", _toggle_pause))
 	p_btns.add_child(_make_action_btn("Vollbild umschalten (F11)", func() -> void: GameState.toggle_fullscreen()))
+	p_btns.add_child(_make_action_btn("Ton An / Aus", func() -> void:
+		GameState.sound_enabled = not GameState.sound_enabled
+		SoundManager.apply_audio_settings()
+	))
 	p_btns.add_child(_make_action_btn("Strecke neu starten (R)", func() -> void:
 		get_tree().paused = false
 		restart_requested.emit()

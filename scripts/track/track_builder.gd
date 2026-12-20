@@ -11,6 +11,7 @@ static func build_track_world(parent: Node3D, track_data: TrackData, high_graphi
 	_build_distant_mountains(parent, track_data, theme)
 	_build_obstacles_and_forest(parent, track_data, theme)
 	_build_piste_markers_and_fences(parent, track_data)
+	_build_alpine_scenery(parent, track_data, theme)
 	_build_gates_and_arches(parent, track_data)
 	if theme == "night_floodlight":
 		_build_floodlights(parent, track_data)
@@ -409,6 +410,162 @@ static func _add_multimesh(
 	mmi.multimesh = mm
 	mmi.material_override = mat
 	parent.add_child(mmi)
+
+
+static func create_snowfall_particles(theme: String) -> GPUParticles3D:
+	var snow := GPUParticles3D.new()
+	snow.name = "AlpineSnowfall"
+	snow.amount = 360 if theme == "golden_glacier" else 220
+	snow.lifetime = 3.2
+	snow.preprocess = 1.6
+	snow.visibility_aabb = AABB(Vector3(-35.0, -25.0, -45.0), Vector3(70.0, 50.0, 90.0))
+
+	var pmat := ParticleProcessMaterial.new()
+	pmat.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_BOX
+	pmat.emission_box_extents = Vector3(24.0, 12.0, 26.0)
+	pmat.direction = Vector3(0.18, -1.0, 0.25)
+	pmat.spread = 18.0
+	pmat.initial_velocity_min = 2.8 if theme == "golden_glacier" else 1.6
+	pmat.initial_velocity_max = 5.4 if theme == "golden_glacier" else 3.2
+	pmat.gravity = Vector3(0.4, -1.8, 0.0)
+	pmat.scale_min = 0.045
+	pmat.scale_max = 0.11
+	snow.process_material = pmat
+
+	var flake := QuadMesh.new()
+	flake.size = Vector2(0.14, 0.14)
+	var fmat := StandardMaterial3D.new()
+	fmat.albedo_color = Color(0.95, 0.98, 1.0, 0.78)
+	fmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	fmat.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+	fmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	if theme == "night_floodlight":
+		fmat.albedo_color = Color(0.84, 0.92, 1.0, 0.85)
+	flake.material = fmat
+	snow.draw_pass_1 = flake
+	return snow
+
+
+static func _build_alpine_scenery(parent: Node3D, track_data: TrackData, theme: String) -> void:
+	var scenery_root := Node3D.new()
+	scenery_root.name = "AlpineScenery"
+	parent.add_child(scenery_root)
+
+	# 1. Ski-lift towers lining the right mountain flank
+	var steel_mat := StandardMaterial3D.new()
+	steel_mat.albedo_color = Color(0.24, 0.28, 0.34)
+	steel_mat.metallic = 0.65
+	steel_mat.roughness = 0.42
+
+	var tower_mesh := _create_ski_lift_tower_mesh()
+	var tower_transforms: Array[Transform3D] = []
+	var s: float = 55.0
+	while s < track_data.total_length - 40.0:
+		var c: Dictionary = track_data.sample_centerline(s)
+		var hw: float = float(c["half_width"])
+		var c_fwd: Vector3 = c["forward"]
+		var fwd_flat := Vector3(c_fwd.x, 0.0, c_fwd.z).normalized()
+		var lat: float = hw + 11.5
+		var pos: Vector3 = track_data.get_surface_height_and_meta(s, lat)["pos"]
+		var basis := Basis.looking_at(fwd_flat, Vector3.UP) if fwd_flat.length_squared() > 0.001 else Basis.IDENTITY
+		tower_transforms.append(Transform3D(basis, pos))
+		s += 135.0
+
+	if not tower_transforms.is_empty():
+		_add_multimesh(scenery_root, "SkiLiftTowers", tower_mesh, steel_mat, tower_transforms)
+
+	# 2. Cozy alpine wooden mountain chalets with warm glowing windows
+	var wood_mat := StandardMaterial3D.new()
+	wood_mat.albedo_color = Color(0.36, 0.22, 0.13)
+	wood_mat.roughness = 0.85
+
+	var roof_mat := StandardMaterial3D.new()
+	roof_mat.albedo_color = Color(0.88, 0.92, 0.97)
+	roof_mat.roughness = 0.72
+
+	var win_mat := StandardMaterial3D.new()
+	win_mat.albedo_color = Color(1.0, 0.82, 0.42)
+	win_mat.emission_enabled = true
+	win_mat.emission = Color(1.0, 0.74, 0.28)
+	win_mat.emission_energy_multiplier = 2.6 if theme == "night_floodlight" else 1.25
+
+	var chalet_s_positions: Array[float] = [
+		-8.0,
+		track_data.total_length * 0.34,
+		track_data.total_length * 0.68,
+		track_data.total_length + 18.0,
+	]
+	for idx: int in range(chalet_s_positions.size()):
+		var cs: float = chalet_s_positions[idx]
+		var c: Dictionary = track_data.sample_centerline(cs)
+		var hw: float = float(c["half_width"])
+		var side: float = -1.0 if idx % 2 == 0 else 1.0
+		var pos: Vector3 = track_data.get_surface_height_and_meta(cs, side * (hw + 14.0))["pos"]
+		_spawn_chalet(scenery_root, pos, side, wood_mat, roof_mat, win_mat)
+
+
+static func _spawn_chalet(
+	parent: Node3D,
+	pos: Vector3,
+	side: float,
+	wood_mat: Material,
+	roof_mat: Material,
+	win_mat: Material
+) -> void:
+	var chalet := Node3D.new()
+	chalet.position = pos
+	chalet.rotation.y = deg_to_rad(72.0 if side < 0.0 else -72.0)
+	parent.add_child(chalet)
+
+	var body := MeshInstance3D.new()
+	var bm := BoxMesh.new()
+	bm.size = Vector3(8.5, 4.6, 6.4)
+	body.mesh = bm
+	body.material_override = wood_mat
+	body.position = Vector3(0.0, 2.2, 0.0)
+	chalet.add_child(body)
+
+	var roof := MeshInstance3D.new()
+	var rm := PrismMesh.new()
+	rm.size = Vector3(9.6, 3.0, 7.6)
+	roof.mesh = rm
+	roof.material_override = roof_mat
+	roof.position = Vector3(0.0, 5.9, 0.0)
+	chalet.add_child(roof)
+
+	# Warm glowing chalet windows facing the piste
+	var wm := BoxMesh.new()
+	wm.size = Vector3(1.5, 1.3, 0.14)
+	for wx: float in [-2.2, 0.0, 2.2]:
+		var win := MeshInstance3D.new()
+		win.mesh = wm
+		win.material_override = win_mat
+		win.position = Vector3(wx, 2.5, 3.22)
+		chalet.add_child(win)
+
+
+static func _create_ski_lift_tower_mesh() -> ArrayMesh:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	# Tall tapered steel mast + horizontal crossbeam
+	_add_cone(st, Vector3(0.0, 0.0, 0.0), 0.55, 0.28, 12.5, 6, Color(0.26, 0.30, 0.36), Color(0.34, 0.38, 0.44))
+	# Crossbar arms left & right
+	var beam_l0 := Vector3(-3.2, 11.8, -0.25)
+	var beam_r0 := Vector3(3.2, 11.8, -0.25)
+	var beam_l1 := Vector3(-3.2, 12.4, -0.25)
+	var beam_r1 := Vector3(3.2, 12.4, -0.25)
+	var col := Color(0.32, 0.36, 0.42)
+	for z_off: float in [0.0, 0.5]:
+		var dz := Vector3(0.0, 0.0, z_off)
+		st.set_color(col)
+		st.add_vertex(beam_l0 + dz)
+		st.add_vertex(beam_l1 + dz)
+		st.add_vertex(beam_r0 + dz)
+		st.add_vertex(beam_r0 + dz)
+		st.add_vertex(beam_l1 + dz)
+		st.add_vertex(beam_r1 + dz)
+	st.generate_normals()
+	return st.commit()
 
 
 static func _build_gates_and_arches(parent: Node3D, track_data: TrackData) -> void:
